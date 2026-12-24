@@ -1,0 +1,186 @@
+Build nvidia-drm against Linux 7.4 (atomic_create_state)
+
+Linux 7.4 removed the 'reset' callback from drm_plane_funcs and
+drm_crtc_funcs and replaced it with 'atomic_create_state', which returns
+a state instead of assigning one. The helpers the driver called,
+drm_atomic_helper_plane_reset() and drm_atomic_helper_crtc_reset(), were
+removed with it. Kernel side:
+
+  1a185ddecaf9  drm/plane: Add new atomic_create_state callback
+  3e5656ea5e73  drm/atomic: Rename __drm_atomic_helper_plane_state_reset
+  5589ef09f93b  drm/plane: Remove reset
+  e62864df82f6  drm/atomic: Remove drm_atomic_helper_plane_reset
+
+Without this the build fails in nvidia-drm-crtc.c with implicit
+declarations of both helpers and unknown field 'reset'.
+
+Origin: NVIDIA, open-gpu-kernel-modules pull request 1414, taken from
+the kernel-open tree and retargeted at the proprietary kernel tree.
+The two conftest cases are NVIDIA's text verbatim; only their position
+differs, because the proprietary conftest.sh does not contain the
+case upstream anchors against (drm_crtc_funcs_has_get_vblank_timestamp).
+They are placed after the memory_device_coherent case, which is where
+upstream puts them relative to their neighbours.
+
+One line is not upstream's. Upstream's plane hook calls
+nv_drm_plane_state_alloc(), which does not exist in 580.196.11 in either
+the kernel or kernel-open tree, and cannot be backported: three of the
+four fields it initialises (tmo_sat_corr_enable, NV_DRM_S31_32_ONE,
+NV_DRM_TMO_SAT_CORR_ENABLE_DEFAULT) do not exist in this branch either.
+It is replaced by the allocation this branch's own
+nv_drm_plane_atomic_reset() performs:
+
+  nv_drm_calloc(1, sizeof(*nv_plane_state))
+
+Upstream's hugetlb and dmem_cgroup changes are not carried here. They
+apply to nvidia-uvm and os-interface, which differ substantially between
+the open and proprietary trees, and are not needed to build on 7.4.
+
+Tested: builds clean against 7.4.0, all five modules. Not yet loaded.
+
+diff -urN pristine-keep/kernel/conftest.sh work/kernel/conftest.sh
+--- a/kernel/conftest.sh
++++ b/kernel/conftest.sh
+@@ -5074,6 +5074,32 @@
+             compile_check_conftest "$CODE" "NV_MEMORY_DEVICE_COHERENT_PRESENT" "" "types"
+         ;;
+ 
++        drm_plane_funcs_has_atomic_create_state)
++            #
++            # Determine if drm_plane_funcs has an atomic_create_state callback.
++            #
++            CODE="
++            #include <drm/drm_plane.h>
++            int conftest_drm_plane_funcs_has_atomic_create_state(void) {
++                return offsetof(struct drm_plane_funcs, atomic_create_state);
++            }"
++
++            compile_check_conftest "$CODE" "NV_DRM_PLANE_FUNCS_HAS_ATOMIC_CREATE_STATE" "" "types"
++        ;;
++
++        drm_crtc_funcs_has_atomic_create_state)
++            #
++            # Determine if drm_crtc_funcs has an atomic_create_state callback.
++            #
++            CODE="
++            #include <drm/drm_crtc.h>
++            int conftest_drm_crtc_funcs_has_atomic_create_state(void) {
++                return offsetof(struct drm_crtc_funcs, atomic_create_state);
++            }"
++
++            compile_check_conftest "$CODE" "NV_DRM_CRTC_FUNCS_HAS_ATOMIC_CREATE_STATE" "" "types"
++        ;;
++
+ 
+         is_vma_write_locked_has_mm_lock_seq_arg)
+             #
+diff -urN pristine-keep/kernel/nvidia-drm/nvidia-drm-crtc.c work/kernel/nvidia-drm/nvidia-drm-crtc.c
+--- a/kernel/nvidia-drm/nvidia-drm-crtc.c
++++ b/kernel/nvidia-drm/nvidia-drm-crtc.c
+@@ -1912,6 +1912,27 @@
+     return -EINVAL;
+ }
+ 
++#if defined(NV_DRM_PLANE_FUNCS_HAS_ATOMIC_CREATE_STATE)
++/**
++ * nv_drm_plane_atomic_create_state - plane state creation hook
++ * @plane: DRM plane
++ *
++ * Allocate an empty DRM plane state.
++ */
++static struct drm_plane_state *
++nv_drm_plane_atomic_create_state(struct drm_plane *plane)
++{
++    struct nv_drm_plane_state *nv_plane_state =
++        nv_drm_calloc(1, sizeof(*nv_plane_state));
++
++    if (!nv_plane_state) {
++        return ERR_PTR(-ENOMEM);
++    }
++
++    __drm_atomic_helper_plane_state_init(&nv_plane_state->base, plane);
++    return &nv_plane_state->base;
++}
++#else
+ /**
+  * nv_drm_plane_atomic_reset - plane state reset hook
+  * @plane: DRM plane
+@@ -1942,6 +1963,7 @@
+         kfree(nv_plane_state);
+     }
+ }
++#endif
+ 
+ 
+ static struct drm_plane_state *
+@@ -2056,7 +2078,11 @@
+     .update_plane           = drm_atomic_helper_update_plane,
+     .disable_plane          = drm_atomic_helper_disable_plane,
+     .destroy                = nv_drm_plane_destroy,
++#if defined(NV_DRM_PLANE_FUNCS_HAS_ATOMIC_CREATE_STATE)
++    .atomic_create_state    = nv_drm_plane_atomic_create_state,
++#else
+     .reset                  = nv_drm_plane_atomic_reset,
++#endif
+     .atomic_get_property    = nv_drm_plane_atomic_get_property,
+     .atomic_set_property    = nv_drm_plane_atomic_set_property,
+     .atomic_duplicate_state = nv_drm_plane_atomic_duplicate_state,
+@@ -2143,6 +2169,26 @@
+ }
+ 
+ 
++#if defined(NV_DRM_CRTC_FUNCS_HAS_ATOMIC_CREATE_STATE)
++/**
++ * nv_drm_atomic_crtc_create_state - crtc state creation hook
++ * @crtc: DRM crtc
++ *
++ * Allocate an empty DRM crtc state.
++ */
++static struct drm_crtc_state *
++nv_drm_atomic_crtc_create_state(struct drm_crtc *crtc)
++{
++    struct nv_drm_crtc_state *nv_state = nv_drm_crtc_state_alloc();
++
++    if (!nv_state) {
++        return ERR_PTR(-ENOMEM);
++    }
++
++    __drm_atomic_helper_crtc_state_init(&nv_state->base, crtc);
++    return &nv_state->base;
++}
++#else
+ /**
+  * nv_drm_atomic_crtc_reset - crtc state reset hook
+  * @crtc: DRM crtc
+@@ -2172,6 +2218,7 @@
+         kfree(nv_state);
+     }
+ }
++#endif
+ 
+ /**
+  * nv_drm_atomic_crtc_duplicate_state - crtc state duplicate hook
+@@ -2265,7 +2312,11 @@
+ static struct drm_crtc_funcs nv_crtc_funcs = {
+     .set_config             = drm_atomic_helper_set_config,
+     .page_flip              = drm_atomic_helper_page_flip,
++#if defined(NV_DRM_CRTC_FUNCS_HAS_ATOMIC_CREATE_STATE)
++    .atomic_create_state    = nv_drm_atomic_crtc_create_state,
++#else
+     .reset                  = nv_drm_atomic_crtc_reset,
++#endif
+     .destroy                = nv_drm_crtc_destroy,
+     .atomic_get_property    = nv_drm_atomic_crtc_get_property,
+     .atomic_set_property    = nv_drm_atomic_crtc_set_property,
+diff -urN pristine-keep/kernel/nvidia-drm/nvidia-drm-sources.mk work/kernel/nvidia-drm/nvidia-drm-sources.mk
+--- a/kernel/nvidia-drm/nvidia-drm-sources.mk
++++ b/kernel/nvidia-drm/nvidia-drm-sources.mk
+@@ -70,6 +70,8 @@
+ NV_CONFTEST_TYPE_COMPILE_TESTS += vm_fault_t
+ NV_CONFTEST_TYPE_COMPILE_TESTS += drm_gem_object_has_resv
+ NV_CONFTEST_TYPE_COMPILE_TESTS += drm_crtc_state_has_async_flip
++NV_CONFTEST_TYPE_COMPILE_TESTS += drm_crtc_funcs_has_atomic_create_state
++NV_CONFTEST_TYPE_COMPILE_TESTS += drm_plane_funcs_has_atomic_create_state
+ NV_CONFTEST_TYPE_COMPILE_TESTS += drm_crtc_state_has_pageflip_flags
+ NV_CONFTEST_TYPE_COMPILE_TESTS += drm_crtc_state_has_vrr_enabled
+ NV_CONFTEST_TYPE_COMPILE_TESTS += mm_has_mmap_lock

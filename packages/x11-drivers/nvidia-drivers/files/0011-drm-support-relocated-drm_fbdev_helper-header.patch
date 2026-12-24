@@ -1,0 +1,88 @@
+Support the relocated drm_fbdev_helper.h
+
+Recent kernels moved the fbdev helper header to
+drm/clients/drm_fbdev_helper.h and removed drm/drm_fb_helper.h. This
+adds the header-presence test and guards the include in
+nvidia-drm-drv.c and in three conftest cases.
+
+On 7.4.0 the new header is present and the old one is gone, so the
+header-presence test fires and conftest/headers.h defines
+NV_DRM_CLIENTS_DRM_FBDEV_HELPER_H_PRESENT. The three conftest cases are
+exercised. The include in nvidia-drm-drv.c is not reached on this
+configuration, because NV_DRM_FBDEV_AVAILABLE is not defined and the
+surrounding block is compiled out, which is why the driver also builds
+on 7.4.0 without this patch. On a configuration where fbdev is
+available the patch is required, since the header it would otherwise
+include no longer exists.
+
+Origin: NVIDIA, open-gpu-kernel-modules pull request 1414, retargeted at
+the proprietary kernel tree. Content is unchanged; the two files it
+touches outside conftest.sh are byte-identical between the open and
+proprietary trees.
+
+diff -urN work/kernel/conftest.sh work2/kernel/conftest.sh
+--- a/kernel/conftest.sh
++++ b/kernel/conftest.sh
+@@ -4265,7 +4265,11 @@
+             # in v6.11.
+             #
+             CODE="
++            #if defined(NV_DRM_CLIENTS_DRM_FBDEV_HELPER_H_PRESENT)
++            #include <drm/clients/drm_fbdev_helper.h>
++            #else
+             #include <drm/drm_fb_helper.h>
++            #endif
+             #if defined(NV_DRM_DRM_FBDEV_GENERIC_H_PRESENT)
+             #include <drm/drm_fbdev_generic.h>
+             #endif
+@@ -4285,7 +4289,11 @@
+             # 1000634477d8 ("drm/fbdev-ttm:Convert to client-setup") in v6.13.
+             #
+             CODE="
++            #if defined(NV_DRM_CLIENTS_DRM_FBDEV_HELPER_H_PRESENT)
++            #include <drm/clients/drm_fbdev_helper.h>
++            #else
+             #include <drm/drm_fb_helper.h>
++            #endif
+             #if defined(NV_DRM_DRM_FBDEV_TTM_H_PRESENT)
+             #include <drm/drm_fbdev_ttm.h>
+             #endif
+@@ -4307,7 +4315,11 @@
+             # in linux-next b86711c6d6e2.
+             #
+             CODE="
++            #if defined(NV_DRM_CLIENTS_DRM_FBDEV_HELPER_H_PRESENT)
++            #include <drm/clients/drm_fbdev_helper.h>
++            #else
+             #include <drm/drm_fb_helper.h>
++            #endif
+             #if defined(NV_DRM_DRM_CLIENT_SETUP_H_PRESENT)
+             #include <drm/drm_client_setup.h>
+             #elif defined(NV_DRM_CLIENTS_DRM_CLIENT_SETUP_H_PRESENT)
+diff -urN work/kernel/header-presence-tests.mk work2/kernel/header-presence-tests.mk
+--- a/kernel/header-presence-tests.mk
++++ b/kernel/header-presence-tests.mk
+@@ -11,6 +11,7 @@
+   drm/drm_client_setup.h \
+   drm/drm_probe_helper.h \
+   drm/clients/drm_client_setup.h \
++  drm/clients/drm_fbdev_helper.h \
+   dt-bindings/interconnect/tegra_icc_id.h \
+   generated/autoconf.h \
+   generated/compile.h \
+diff -urN work/kernel/nvidia-drm/nvidia-drm-drv.c work2/kernel/nvidia-drm/nvidia-drm-drv.c
+--- a/kernel/nvidia-drm/nvidia-drm-drv.c
++++ b/kernel/nvidia-drm/nvidia-drm-drv.c
+@@ -64,8 +64,12 @@
+ #endif
+ 
+ #if defined(NV_DRM_FBDEV_AVAILABLE)
++#if defined(NV_DRM_CLIENTS_DRM_FBDEV_HELPER_H_PRESENT)
++#include <drm/clients/drm_fbdev_helper.h>
++#else
+ #include <drm/drm_fb_helper.h>
+ #endif
++#endif
+ 
+ #if defined(NV_DRM_DRM_CLIENT_SETUP_H_PRESENT)
+ #include <drm/drm_client_setup.h>
