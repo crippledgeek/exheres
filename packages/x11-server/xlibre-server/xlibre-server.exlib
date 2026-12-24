@@ -1,0 +1,195 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+# Adapted from x11-server/xorg-server.exlib in the ::x11 repository, which is:
+#     Copyright 2007-2008 Alexander Faeroey, 2008 Bo Oersted Andresen,
+#     2008 Bernd Steinhauser, 2008-2011 Ingmar Vanhassel,
+#     2014 Friedrich Kroener, 2024 Ali Polatel
+
+require xorg meson alternatives
+
+export_exlib_phases pkg_setup src_prepare src_configure src_test src_install
+
+SUMMARY="XLibre X server, a fork of the X.Org server"
+HOMEPAGE="https://github.com/X11Libre/xserver"
+DOWNLOADS="https://github.com/X11Libre/xserver/archive/refs/tags/xlibre-xserver-${PV}.tar.gz"
+
+WORK="${WORKBASE}"/xserver-xlibre-xserver-${PV}
+
+LICENCES="X11"
+SLOT="0"
+
+MYOPTIONS="
+    doc
+    suid-wrapper [[ description = [ Install an Xorg wrapper which drops suid capabilities in case they're not required ] requires = [ systemd ] ]]
+    systemd      [[ description = [ Use systemd-logind managed fds for input devices and drm nodes ] ]]
+    xephyr       [[ description = [ An X Server which targets a window on a host X Server as its framebuffer ] ]]
+
+    ( providers: libressl openssl ) [[ number-selected = exactly-one ]]
+    ( providers: eudev systemd ) [[ number-selected = exactly-one ]]
+    ( providers: elogind systemd-logind ) [[
+        *description = [ Logind support ]
+        number-selected = at-most-one
+    ]]
+"
+
+# FIXME: inherited from xorg-server.exlib, not yet evaluated for XLibre
+RESTRICT="test"
+
+DEPENDENCIES="
+    build:
+        x11-proto/xorgproto[>=2026.1]
+        doc? (
+            app-doc/doxygen[>=1.6.1]
+            app-text/xmlto[>=0.0.20]
+            dev-libs/libxslt [[ note = [ xsltproc ] ]]
+            x11-doc/xorg-sgml-doctools
+        )
+        xephyr? ( x11-libs/libXv[>=1.0.5] )
+    build+run:
+        !x11-server/xorg-server [[
+            description = [ Both install the X server binary, its modules and xorg-server.pc ]
+            resolution = uninstall-blocked-before
+        ]]
+        !x11-drivers/glamor [[ note = [ Glamor is part of the server ] ]]
+        !x11-drivers/xf86-video-modesetting [[ note = [ modesetting is part of the server ] ]]
+        dev-libs/libbsd [[ note = [ libbsd-overlay automagic ] ]]
+        dev-libs/libepoxy[>=1.5.4]
+        dev-libs/libglvnd [[ note = [ provides libGL ] ]]
+        x11-dri/libdrm[>=2.4.89]
+        x11-dri/mesa[>=10.2.0] [[ note = [ Needed for glamor and DRI3 ] ]]
+        x11-libs/libpciaccess[>=0.12.901]
+        x11-libs/libXau
+        x11-libs/libxcvt
+        x11-libs/libXdmcp
+        x11-libs/libXext[>=1.0.99.4]
+        x11-libs/libXfont2[>=2.0.0]
+        x11-libs/libxkbfile
+        x11-libs/libxshmfence[>=1.1]
+        x11-libs/pixman:1[>=0.27.2]
+        providers:elogind? ( sys-auth/elogind )
+        providers:eudev? ( sys-apps/eudev )
+        providers:libressl? ( dev-libs/libressl:= )
+        providers:openssl? ( dev-libs/openssl:= )
+        providers:systemd? ( sys-apps/systemd )
+        providers:systemd-logind? ( sys-apps/systemd )
+        systemd? (
+            sys-apps/dbus[>=1.0]
+            sys-apps/systemd[>=209]
+        )
+        xephyr? (
+            x11-libs/libxcb[>=1.9.3]
+            x11-utils/xcb-util
+            x11-utils/xcb-util-image
+            x11-utils/xcb-util-keysyms
+            x11-utils/xcb-util-renderutil
+            x11-utils/xcb-util-wm
+        )
+    run:
+        fonts/font-adobe-100dpi
+        fonts/font-adobe-75dpi
+        fonts/font-alias[>=1.0.1]
+        fonts/font-cursor-misc
+        fonts/font-misc-misc
+        x11-apps/xkbcomp
+        x11-apps/xkeyboard-config[>=1.4]
+"
+
+# NOTE: xorg-server.exlib suggests the xf86-input-* and xf86-video-* driver sets.
+# They are deliberately NOT suggested here: XLibre renames the driver ABI to
+# xlibre-input-* / xlibre-video-*, so Exherbo's xf86-* packages are built against
+# the wrong server ABI and will not load. Nothing is lost on a machine driven by
+# x11-drivers/nvidia-drivers, since modesetting and glamor are part of the server.
+
+xlibre-server_pkg_setup() {
+    # Some bundled modules use xf86LoadSubModule to load another module at runtime,
+    # so they contain undefined symbols and fail to load when built with -Wl,-z,now
+    LDFLAGS+=" -Wl,-z,lazy"
+}
+
+xlibre-server_src_prepare() {
+    meson_src_prepare
+
+    # Fix docdir
+    edo sed \
+        -e "s:doc/xorg-server:doc/${PNVR}:g" \
+        -i doc/dtrace/meson.build
+}
+
+xlibre-server_src_configure() {
+    local myconf=(
+        -Dagp=true
+        -Ddga=true
+        -Ddocs-pdf=false
+        -Ddri1=true
+        -Ddri2=true
+        -Ddri3=true
+        -Ddrm=true
+        -Ddtrace=false
+        -Dfallback_input_driver=libinput
+        -Dfontrootdir=/usr/share/fonts/X11
+        -Dglamor=true
+        -Dglx=true
+        -Dglx_dri=true
+        -Dhal=false
+        -Dinput_thread=true
+        -Dlibunwind=false
+        -Dlisten_local=true
+        -Dlisten_tcp=false
+        -Dlisten_unix=true
+        -Dmitshm=true
+        -Dpciaccess=true
+        -Dsha1=libcrypto
+        -Dudev=true
+        -Dudev_kms=true
+        -Dxdmcp=true
+        -Dxf86-input-inputtest=true
+        -Dxinerama=true
+        -Dxkb_output_dir=/var/lib/xkb
+        -Dxnest=false
+        -Dxorg=true
+        -Dxquartz=false
+        -Dxres=true
+        -Dxselinux=false
+        -Dxv=true
+        -Dxvfb=true
+        -Dxwin=false
+        $(meson_switch doc docs)
+        $(meson_switch doc devel-docs)
+        $(meson_switch suid-wrapper suid_wrapper)
+        $(meson_switch xephyr)
+        $(if option providers:elogind || option providers:systemd-logind; then
+              echo -Dsystemd_logind=true
+          else
+              echo -Dsystemd_logind=false
+          fi)
+    )
+
+    exmeson "${myconf[@]}"
+}
+
+xlibre-server_src_test() {
+    esandbox allow_net '/tmp/.X11-unix/X[0-9]*'
+    meson_src_test
+    esandbox disallow_net '/tmp/.X11-unix/X[0-9]*'
+}
+
+xlibre-server_src_install() {
+    meson_src_install
+
+    # mimic what autotools did, as xorg-server.exlib does
+    edo chmod u+s "${IMAGE}"/usr/$(exhost --target)/bin/Xorg
+
+    keepdir /etc/X11/
+
+    edo mv "${IMAGE}"/usr/$(exhost --target)/lib/xorg/modules/extensions/libglx.so{,.xorg}
+
+    insinto /var/lib/xkb
+    doins xkb/README.compiled
+
+    option doc && dodoc "${WORK}"/doc/*.html "${WORK}"/hw/xfree86/doc/*.html
+
+    # libglvnd provides the _importance file for eclectic opengl glvnd; the server
+    # contributes one file. Newer NVIDIA drivers load a libglxserver at runtime.
+    alternatives_for opengl glvnd '' \
+        /usr/$(exhost --target)/lib/xorg/modules/extensions/libglx.so /usr/$(exhost --target)/lib/xorg/modules/extensions/libglx.so.xorg
+}

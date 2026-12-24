@@ -1,0 +1,6 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require nvidia-drivers
+
+PLATFORMS="~amd64 ~x86"
