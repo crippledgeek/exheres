@@ -4,3 +4,24 @@
 require nvidia-drivers
 
 PLATFORMS="~amd64 ~x86"
+
+# 580 is the last branch supporting Maxwell, Pascal and Volta. It is kept here
+# for those cards; newer cards should use the version in ::hardware.
+#
+# The open kernel modules require Turing or newer, so on the cards this branch
+# exists for the kernel-open option must be disabled. These patches are against
+# the proprietary kernel/ tree.
+#
+# 0001, 0002 and 0005 are Arch Linux's. 0010 and 0011 are NVIDIA's own, taken
+# from open-gpu-kernel-modules pull request 1414 and retargeted at this tree;
+# see the headers in each for what was changed and why.
+#
+# Exercised on 7.4.0: 0010 and 0011, both required to build. 0001, 0002 and
+# 0005 apply cleanly but their effects have not been tested here.
+DEFAULT_SRC_PREPARE_PATCHES=(
+    "${FILES}"/0001-Enable-atomic-kernel-modesetting-by-default.patch
+    "${FILES}"/0002-Fix-hardware-cursor-crash.patch
+    "${FILES}"/0005-uvm-Guard-bottom-half-queue-flush-on-suspend.patch
+    "${FILES}"/0010-drm-build-against-linux-7.4-atomic_create_state.patch
+    "${FILES}"/0011-drm-support-relocated-drm_fbdev_helper-header.patch
+)
