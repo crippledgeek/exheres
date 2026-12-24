@@ -1,0 +1,28 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require libglvnd
+
+PLATFORMS="~amd64 ~armv7 ~armv8 ~x86"
+
+# ::x11's libglvnd does not unpack. Its exlib hardcodes
+#
+#     MESON_SOURCE=${WORKBASE}/${PN}-v${PV}
+#
+# but the tarball fetched under gitlab's new download scheme extracts to
+# ${PN}-v${PV}-<commit sha>, so the directory meson_src_prepare changes into
+# does not exist and the build dies in src_prepare.
+#
+# gitlab.exlib already globs for the hashed directory, but only when its type
+# is "ref"; libglvnd passes tag=, so that fixup never runs. Rename the
+# directory to the name the exlib expects rather than fighting either exlib.
+#
+# This shadows x11/dev-libs/libglvnd-1.7.0 by revision. It should go away once
+# the bug is fixed upstream.
+src_prepare() {
+    if [[ ! -d ${WORKBASE}/${PN}-v${PV} ]]; then
+        edo mv "${WORKBASE}"/${PN}-v${PV}-* "${WORKBASE}"/${PN}-v${PV}
+    fi
+
+    meson_src_prepare
+}
