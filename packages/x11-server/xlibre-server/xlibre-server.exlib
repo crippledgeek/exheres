@@ -13,7 +13,11 @@ SUMMARY="XLibre X server, a fork of the X.Org server"
 HOMEPAGE="https://github.com/X11Libre/xserver"
 DOWNLOADS="https://github.com/X11Libre/xserver/archive/refs/tags/xlibre-xserver-${PV}.tar.gz"
 
-WORK="${WORKBASE}"/xserver-xlibre-xserver-${PV}
+# GitHub's generated archive unpacks to <repo>-<tag>, not ${PNV}, so point
+# MESON_SOURCE at the directory that is actually there. WORK is deliberately
+# not set: meson.exlib points it at ${WORKBASE}/_build, and meson requires the
+# build directory to be separate from the source directory.
+MESON_SOURCE="${WORKBASE}"/xserver-xlibre-xserver-${PV}
 
 LICENCES="X11"
 SLOT="0"
