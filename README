@@ -35,7 +35,8 @@ x11-drivers/nvidia-drivers-580.196.11
 	proprietary kernel tree; without 0010 the driver does not build
 	against Linux 7.4 at all, because 7.4 removed the .reset callback
 	from drm_plane_funcs and drm_crtc_funcs along with the two helpers
-	the driver called. 0001, 0002 and 0005 are Arch Linux's.
+	the driver called. 0001 and 0005 are Arch Linux's. 0002 was collected
+	alongside them and is attributed to Arch, but see below.
 
 	0001, 0005, 0010 and 0011 carry their provenance in their own
 	headers. 0002 does not. It was collected without one and its origin
@@ -93,6 +94,14 @@ x11-server/xlibre-server-25.1.12
 	XLibre installs its loadable modules under an ABI-tag directory,
 	modules/xlibre-25/, which xorg-server does not. Paths that name a
 	module directory have to carry the tag.
+
+	seatd_libseat is pinned false. Upstream leaves it on auto and then
+	autodetects libseat, and errors out at configure time if it ends up
+	enabled alongside systemd_logind, which this exlib requests for
+	either logind provider. The cost of pinning it is that a build with
+	no logind provider selected gets no session management at all,
+	where before it would have picked up seatd if libseat happened to
+	be installed. No option is exposed to get it back.
 
 	The xf86-* driver suggestions carried by xorg-server.exlib are
 	deliberately absent. XLibre renames the driver ABI, so the xf86-*
