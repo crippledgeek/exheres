@@ -1,0 +1,59 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+# libwnck is not packaged anywhere in Exherbo. It is added here because
+# xfce-base/libxfce4windowing requires libwnck-3.0 for its X11 backend, and
+# at least one windowing backend must be enabled. Upstream renumbered to
+# GNOME's scheme at 40, but the installed API and pkg-config name are still
+# libwnck-3.0, so this satisfies the 3.14 minimum that Xfce asks for.
+
+require meson
+
+SUMMARY="Library for writing pagers and task lists"
+HOMEPAGE="https://gitlab.gnome.org/GNOME/${PN}"
+DOWNLOADS="https://download.gnome.org/sources/${PN}/$(ever range 1)/${PNV}.tar.xz"
+
+LICENCES="LGPL-2.1"
+SLOT="3"
+PLATFORMS="~amd64 ~x86"
+
+MYOPTIONS="
+    gobject-introspection
+    gtk-doc
+    startup-notification
+    tools [[ description = [ Install the wnck-based command line tools ] ]]
+    ( linguas: am ar as ast az be be@latin bg bn bn_IN br bs ca ca@valencia ckb crh cs cy da de
+               dz el en_CA en_GB en@shaw eo es et eu fa fi fr fy ga gd gl gu he hi hr hu id is
+               it ja ka kk km kn ko ku ky li lt lv mai mi mk ml mn mr ms nb ne nl nn oc or pa pl
+               pt pt_BR ro ru rw si sk sl sq sr sr@latin sv ta te th tr ug uk vi wa xh zh_CN
+               zh_HK zh_TW )
+"
+
+DEPENDENCIES="
+    build:
+        sys-devel/gettext[>=0.19.8]
+        virtual/pkg-config
+        gtk-doc? ( dev-doc/gtk-doc )
+        gobject-introspection? ( gnome-desktop/gobject-introspection:1 )
+    build+run:
+        dev-libs/glib:2[>=2.44]
+        x11-libs/gtk+:3[>=3.22.0]
+        x11-libs/libX11
+        x11-libs/libXi
+        x11-libs/libXres[>=1.2]
+        startup-notification? ( x11-libs/startup-notification[>=0.4] )
+"
+
+MESON_SRC_CONFIGURE_PARAMS=(
+    -Ddeprecation_flags=false
+)
+
+MESON_SRC_CONFIGURE_OPTION_SWITCHES=(
+    'gtk-doc gtk_doc'
+    'tools install_tools'
+)
+
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    'gobject-introspection introspection'
+    'startup-notification startup_notification'
+)
