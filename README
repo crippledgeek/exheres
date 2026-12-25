@@ -3,8 +3,9 @@ crippledgeek exheres
 
 An unofficial Exherbo package repository.
 
-It holds packages that are not in the official repositories, and legacy
-versions of packages that are.
+It holds packages that are not in the official repositories, legacy
+versions of packages that are, and fixes for packages that are broken
+in them.
 
 
 Contents
@@ -14,23 +15,51 @@ x11-drivers/nvidia-drivers-580.196.11
 
 	The 580 branch of the proprietary NVIDIA driver. Release 580 is the
 	last to support the Maxwell, Pascal and Volta architectures, which
-	the 620 version in ::hardware no longer drives. The exheres is four
-	lines and reuses nvidia-drivers.exlib from ::hardware unchanged.
-
-	The exlib installs the kernel module source under /usr/src and does
-	not build it. Build it by hand.
+	the 620 version in ::hardware no longer drives. The exheres reuses
+	nvidia-drivers.exlib from ::hardware and adds a patch series, one
+	option and an src_install.
 
 	Set -kernel-open. The open kernel modules start at Turing and cannot
 	drive a pre-Turing card, which is every card this branch exists for.
 
-	It does not build against Linux 7.4 as it stands. nvidia-drm-crtc.c
-	assigns .reset in drm_plane_funcs and drm_crtc_funcs and calls
-	drm_atomic_helper_plane_reset and drm_atomic_helper_crtc_reset. 7.4
-	removed all four. A conftest for the .reset member is needed. The
-	other four modules compile.
-
 	580.196.11 is a lower version than the 620.85.02 in ::hardware and
-	shares its slot, so it is only chosen when named explicitly.
+	shares its slot, so it is only chosen when named explicitly, and
+	installing it needs --permit-old-version.
+
+	The exlib installs the kernel module source under /usr/src and does
+	not build it. Build and install the modules by hand, and again after
+	a kernel upgrade. Nothing loads them at boot.
+
+	Five patches are applied. 0010 and 0011 are NVIDIA's own, taken from
+	open-gpu-kernel-modules pull request 1414 and retargeted at the
+	proprietary kernel tree; without 0010 the driver does not build
+	against Linux 7.4 at all, because 7.4 removed the .reset callback
+	from drm_plane_funcs and drm_crtc_funcs along with the two helpers
+	the driver called. 0001, 0002 and 0005 are Arch Linux's. Each patch
+	carries its provenance and what was changed in its own header.
+
+	The nvidia-modprobe option installs NVIDIA's prebuilt setuid helper,
+	which the exlib drops because it has no case for the NVIDIA_MODPROBE
+	manifest class. Without it the udev rules still create the device
+	nodes on module load, but nothing loads the modules on demand for an
+	unprivileged process. Turn the option off to keep no setuid binary
+	on the system. A third-party repository cannot set an option
+	default, so enable it in options.conf.
+
+dev-libs/libglvnd-1.7.0-r1
+
+	::x11's libglvnd does not unpack. Its exlib hardcodes
+
+		MESON_SOURCE=${WORKBASE}/${PN}-v${PV}
+
+	but the tarball fetched under gitlab's new download scheme extracts
+	to ${PN}-v${PV}-<commit sha>, so src_prepare changes into a
+	directory that does not exist. gitlab.exlib globs for the hashed
+	name, but only when its type is ref, and libglvnd passes tag=.
+
+	This shadows ::x11's 1.7.0 by revision and renames the directory in
+	src_prepare. It should be deleted once the bug is fixed upstream.
+	It is here because nvidia-drivers depends on libglvnd.
 
 x11-server/xlibre-server-25.1.12
 
@@ -48,13 +77,14 @@ x11-server/xlibre-server-25.1.12
 	packages in ::x11 are built against the wrong server and will not
 	load.
 
-	Not built. The exheres resolves and nothing further.
-
 
 Requirements
 ------------
 
 	masters = arbor x11 hardware
+
+mesa pulls dev-python/Mako and dev-python/PyYAML, so the ::python
+repository is needed as well.
 
 
 Adding it
@@ -69,5 +99,23 @@ Clone it, then write /etc/paludis/repositories/crippledgeek.conf:
 Status
 ------
 
-Nothing here has been built or run. Both exhereses resolve. That is all
-that has been verified.
+Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
+
+	nvidia-drivers installs, the patch series applies with no offset or
+	fuzz, the module source it installs builds with no errors, all five
+	modules load, and nvidia-smi reports the card as an unprivileged
+	user. With every module unloaded and every device node removed,
+	nvidia-modprobe brings the driver up on demand without privileges.
+
+	libglvnd-1.7.0-r1 unpacks, builds and installs.
+
+Not verified:
+
+	The three Arch patches apply cleanly but their effects have not been
+	exercised here; 0002 concerns a hardware cursor crash and 0005 a
+	suspend path, neither of which has been reached on this machine.
+
+	xlibre-server has never been built. The exheres resolves and nothing
+	further.
+
+	Nothing is tested on any other card, architecture or kernel.
