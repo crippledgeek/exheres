@@ -1,0 +1,44 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+# Based on libxfce4util-4.18.2-r1.exheres-0 from the ::xfce repository, which is:
+#     Copyright 2008, 2009 Ingmar Vanhassel <ingmar@exherbo.org>
+#     Based in part upon 'libxfce4util-4.4.2.ebuild' from Gentoo, which is:
+#         Copyright 1999-2008 Gentoo Foundation.
+
+require xfce-4-20
+require vala [ vala_dep=true with_opt=true ]
+
+SUMMARY="Basic utilities library"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS="
+    debug
+    gobject-introspection
+    gtk-doc
+    vapi [[ requires = [ gobject-introspection ] ]]
+    ( linguas: am ar ast az be bg bn ca cs cy da de el en_AU en_GB es et eu fa_IR fi fr gl he hi hr
+               hu hy hy_AM hye id ie is it ja ka kk ko lt lv ms nb nl nn oc pa pl pt pt_BR ro ru si
+               sk sl sq sr sv te th tr ug uk ur ur_PK uz zh_CN zh_HK zh_TW )
+"
+
+# fails, last checked: 4.16.0
+RESTRICT="test"
+
+DEPENDENCIES="
+    build:
+        gtk-doc? ( dev-doc/gtk-doc[>=1.20] )
+    build+run:
+        dev-libs/glib:2[>=2.72.0][gobject-introspection(+)?]
+        gobject-introspection? ( gnome-desktop/gobject-introspection:1[>=1.72.0] )
+"
+
+DEFAULT_SRC_CONFIGURE_PARAMS=(
+    --enable-nls
+)
+DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
+    debug
+    'gobject-introspection introspection'
+    gtk-doc
+    'vapi vala'
+)
