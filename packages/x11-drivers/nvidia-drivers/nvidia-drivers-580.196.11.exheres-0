@@ -42,7 +42,7 @@ MYOPTIONS+="
 #
 #     nvidia-modprobe 04755 NVIDIA_MODPROBE /usr/bin/ MODULE:installer
 #
-# and thirteen of the installed files, libcuda, libnvidia-ml and nvidia_drv.so
+# and fourteen of the installed files, libcuda, libnvidia-ml and nvidia_drv.so
 # among them, reference /usr/bin/nvidia-modprobe by path. The binary ships prebuilt, so
 # nothing is compiled here.
 #

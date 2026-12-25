@@ -47,7 +47,7 @@ x11-drivers/nvidia-drivers-580.196.11
 	which the exlib drops because it has no case for the NVIDIA_MODPROBE
 	manifest class. Without it the udev rules still create the device
 	nodes on module load, but nothing loads the modules on demand for an
-	unprivileged process. Thirteen of the installed files reference
+	unprivileged process. Fourteen of the installed files reference
 	/usr/bin/nvidia-modprobe by path, libcuda, libnvidia-ml and
 	nvidia_drv.so among them. Turn the option off to keep no setuid binary
 	on the system. A third-party repository cannot set an option
