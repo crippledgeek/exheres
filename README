@@ -148,13 +148,18 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 
 	libglvnd-1.7.0-r1 unpacks, builds and installs.
 
+	xlibre-server builds, installs and starts. On display :1 it loaded
+	nvidia_drv.so from the unversioned module directory, loaded NVIDIA's
+	libglxserver_nvidia.so through the GLVND dispatch in libglx.so, set a
+	mode on the GTX 1080 at PCI:1:0:0, initialised input and terminated
+	cleanly. Autoconfiguration also claims the card with the modesetting
+	driver and creates a second screen; a single-screen session needs an
+	xorg.conf pinning the nvidia driver.
+
 Not verified:
 
 	The three Arch patches apply cleanly but their effects have not been
 	exercised here; 0002 concerns a hardware cursor crash and 0005 a
 	suspend path, neither of which has been reached on this machine.
-
-	xlibre-server has never been built. The exheres resolves and nothing
-	further.
 
 	Nothing is tested on any other card, architecture or kernel.
