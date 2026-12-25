@@ -1,0 +1,41 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+#
+# Packaged nowhere in Exherbo, and needed because x11-apps/kitty links against
+# it for its remote file transfer and image delta support. 2.3.4 of 19 February
+# 2023 is the newest release; upstream is quiet rather than dead.
+#
+# Only the library is wanted here. The rdiff command line tool needs popt and
+# is off by default. Compression and the libb2 blake2 implementation are both
+# off, matching upstream's own defaults.
+
+require cmake
+
+SUMMARY="Library implementing the rsync remote-delta algorithm"
+HOMEPAGE="https://github.com/${PN}/${PN}"
+DOWNLOADS="${HOMEPAGE}/archive/refs/tags/v${PV}.tar.gz -> ${PNV}.tar.gz"
+
+LICENCES="LGPL-2.1"
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+
+MYOPTIONS="
+    rdiff [[ description = [ Build the rdiff command line tool, which requires popt ] ]]
+"
+
+DEPENDENCIES="
+    build:
+        virtual/pkg-config
+    build+run:
+        rdiff? ( dev-libs/popt )
+"
+
+CMAKE_SRC_CONFIGURE_PARAMS=(
+    -DBUILD_SHARED_LIBS:BOOL=TRUE
+    -DENABLE_COMPRESSION:BOOL=FALSE
+    -DUSE_LIBB2:BOOL=FALSE
+)
+
+CMAKE_SRC_CONFIGURE_OPTION_BUILDS=(
+    'rdiff RDIFF'
+)
