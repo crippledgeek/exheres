@@ -35,6 +35,17 @@ MYOPTIONS="
 # FIXME: inherited from xorg-server.exlib, not yet evaluated for XLibre
 RESTRICT="test"
 
+# XLibre installs its loadable modules under an ABI-tag directory, which
+# xorg-server does not. hw/xfree86/meson.build:
+#
+#     module_abi_tag = 'xlibre-25'
+#     module_abi_dir = join_paths(module_dir, module_abi_tag)
+#
+# and hw/xfree86/dixmods/meson.build installs libglx into
+# join_paths(module_abi_dir, 'extensions'). Every path below that names a
+# module directory has to carry the tag, or it names a file that is not there.
+XLIBRE_MODULE_ABI_TAG="xlibre-25"
+
 DEPENDENCIES="
     build:
         x11-proto/xorgproto[>=2026.1]
@@ -66,12 +77,18 @@ DEPENDENCIES="
         x11-libs/libxkbfile
         x11-libs/libxshmfence[>=1.1]
         x11-libs/pixman:1[>=0.27.2]
-        providers:elogind? ( sys-auth/elogind )
+        providers:elogind? (
+            sys-apps/dbus[>=1.0] [[ note = [ meson.build: dbus_required when systemd_logind is true ] ]]
+            sys-auth/elogind
+        )
         providers:eudev? ( sys-apps/eudev )
         providers:libressl? ( dev-libs/libressl:= )
         providers:openssl? ( dev-libs/openssl:= )
         providers:systemd? ( sys-apps/systemd )
-        providers:systemd-logind? ( sys-apps/systemd )
+        providers:systemd-logind? (
+            sys-apps/dbus[>=1.0] [[ note = [ meson.build: dbus_required when systemd_logind is true ] ]]
+            sys-apps/systemd
+        )
         systemd? (
             sys-apps/dbus[>=1.0]
             sys-apps/systemd[>=209]
@@ -156,6 +173,12 @@ xlibre-server_src_configure() {
         $(meson_switch doc docs)
         $(meson_switch doc devel-docs)
         $(meson_switch suid-wrapper suid_wrapper)
+
+        # seatd_libseat defaults to auto and is then autodetected from
+        # libseat being installed. meson.build errors out if it ends up true
+        # at the same time as systemd_logind, so it is pinned rather than left
+        # to whatever happens to be on the build host.
+        -Dseatd_libseat=false
         $(meson_switch xephyr)
         $(if option providers:elogind || option providers:systemd-logind; then
               echo -Dsystemd_logind=true
@@ -176,12 +199,15 @@ xlibre-server_src_test() {
 xlibre-server_src_install() {
     meson_src_install
 
-    # mimic what autotools did, as xorg-server.exlib does
-    edo chmod u+s "${IMAGE}"/usr/$(exhost --target)/bin/Xorg
+    # mimic what autotools did, as xorg-server.exlib does. With suid-wrapper
+    # the real server is installed to libexecdir and bindir holds the Xorg.sh
+    # shell script, which Linux ignores the setuid bit on; upstream already
+    # installs Xorg.wrap mode r-sr-xr-x in that case.
+    option suid-wrapper || edo chmod u+s "${IMAGE}"/usr/$(exhost --target)/bin/Xorg
 
     keepdir /etc/X11/
 
-    edo mv "${IMAGE}"/usr/$(exhost --target)/lib/xorg/modules/extensions/libglx.so{,.xorg}
+    edo mv "${IMAGE}"/usr/$(exhost --target)/lib/xorg/modules/"${XLIBRE_MODULE_ABI_TAG}"/extensions/libglx.so{,.xorg}
 
     insinto /var/lib/xkb
     doins xkb/README.compiled
@@ -191,5 +217,6 @@ xlibre-server_src_install() {
     # libglvnd provides the _importance file for eclectic opengl glvnd; the server
     # contributes one file. Newer NVIDIA drivers load a libglxserver at runtime.
     alternatives_for opengl glvnd '' \
-        /usr/$(exhost --target)/lib/xorg/modules/extensions/libglx.so /usr/$(exhost --target)/lib/xorg/modules/extensions/libglx.so.xorg
+        /usr/$(exhost --target)/lib/xorg/modules/"${XLIBRE_MODULE_ABI_TAG}"/extensions/libglx.so \
+        /usr/$(exhost --target)/lib/xorg/modules/"${XLIBRE_MODULE_ABI_TAG}"/extensions/libglx.so.xorg
 }

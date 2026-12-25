@@ -13,8 +13,10 @@ PLATFORMS="~amd64 ~x86"
 # the proprietary kernel/ tree.
 #
 # 0001, 0002 and 0005 are Arch Linux's. 0010 and 0011 are NVIDIA's own, taken
-# from open-gpu-kernel-modules pull request 1414 and retargeted at this tree;
-# see the headers in each for what was changed and why.
+# from open-gpu-kernel-modules pull request 1414 and retargeted at this tree.
+# 0001, 0005, 0010 and 0011 carry their provenance in their own headers. 0002
+# does not: it was collected without one and its origin has not been
+# re-established, which is noted in the patch itself.
 #
 # Exercised on 7.4.0: 0010 and 0011, both required to build. 0001, 0002 and
 # 0005 apply cleanly but their effects have not been tested here.
@@ -26,7 +28,7 @@ DEFAULT_SRC_PREPARE_PATCHES=(
     "${FILES}"/0011-drm-support-relocated-drm_fbdev_helper-header.patch
 )
 
-MYOPTIONS="${MYOPTIONS}
+MYOPTIONS+="
     nvidia-modprobe [[
         description = [ Install the setuid helper that loads the modules and creates the device
                         nodes on demand; without it both depend on the udev rules and on the
@@ -38,10 +40,10 @@ MYOPTIONS="${MYOPTIONS}
 # class. There is no case for NVIDIA_MODPROBE or NVIDIA_MODPROBE_MANPAGE, so
 # nvidia-modprobe is silently dropped even though the manifest declares it
 #
-#     nvidia-modprobe 04755 NVIDIA_MODPROBE /usr/bin/
+#     nvidia-modprobe 04755 NVIDIA_MODPROBE /usr/bin/ MODULE:installer
 #
-# and nine of the installed libraries, libcuda and libnvidia-ml among them,
-# reference /usr/bin/nvidia-modprobe by path. The binary ships prebuilt, so
+# and thirteen of the installed files, libcuda, libnvidia-ml and nvidia_drv.so
+# among them, reference /usr/bin/nvidia-modprobe by path. The binary ships prebuilt, so
 # nothing is compiled here.
 #
 # The udev rules the package installs already create the device nodes on
@@ -52,7 +54,10 @@ MYOPTIONS="${MYOPTIONS}
 src_install() {
     nvidia-drivers_src_install
 
-    if option nvidia-modprobe ; then
+    # The .run ships one x86_64 nvidia-modprobe and nothing for i686, and the
+    # exlib's 32-bit install path deliberately installs no utility binaries, so
+    # this must not run when building the 32-bit prefix.
+    if option nvidia-modprobe && [[ $(exhost --target) != i*86-* ]] ; then
         exeinto /usr/$(exhost --target)/bin
         doexe nvidia-modprobe
         edo chmod 4755 "${IMAGE}"/usr/$(exhost --target)/bin/nvidia-modprobe

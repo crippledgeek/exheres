@@ -1,3 +1,20 @@
+Subject: [PATCH] Fix hardware cursor crash
+
+Collected from Arch Linux's nvidia patch set along with 0001 and 0005, but
+unlike those two it arrived with no From:, Date: or Link: header, and its
+origin has not been re-established since. Treat the attribution as unverified.
+
+What it does: nvidia-drm-fb.c refused to register a framebuffer with nvkms
+when the backing memory was not video memory, setting nv_fb->pSurface = NULL
+and carrying on. This removes that early-out, so createSurface is always
+called and a failure becomes a hard error through the existing goto fail
+rather than a NULL pSurface handed downstream.
+
+Re-rooted from Arch's kernel-directory-relative paths onto the tarball root,
+so it applies at -p1 alongside the rest of the series.
+
+Not exercised on this machine: nothing here has driven the hardware cursor
+path it concerns.
 diff --git a/kernel/nvidia-drm/nvidia-drm-fb.c b/kernel/nvidia-drm/nvidia-drm-fb.c
 index 05506435..d6f38ee8 100644
 --- a/kernel/nvidia-drm/nvidia-drm-fb.c

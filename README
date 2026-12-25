@@ -35,14 +35,21 @@ x11-drivers/nvidia-drivers-580.196.11
 	proprietary kernel tree; without 0010 the driver does not build
 	against Linux 7.4 at all, because 7.4 removed the .reset callback
 	from drm_plane_funcs and drm_crtc_funcs along with the two helpers
-	the driver called. 0001, 0002 and 0005 are Arch Linux's. Each patch
-	carries its provenance and what was changed in its own header.
+	the driver called. 0001, 0002 and 0005 are Arch Linux's.
+
+	0001, 0005, 0010 and 0011 carry their provenance in their own
+	headers. 0002 does not. It was collected without one and its origin
+	has not been re-established, so its attribution is unverified. It is
+	also the one patch of the five that removes a guard rather than
+	adding one.
 
 	The nvidia-modprobe option installs NVIDIA's prebuilt setuid helper,
 	which the exlib drops because it has no case for the NVIDIA_MODPROBE
 	manifest class. Without it the udev rules still create the device
 	nodes on module load, but nothing loads the modules on demand for an
-	unprivileged process. Turn the option off to keep no setuid binary
+	unprivileged process. Thirteen of the installed files reference
+	/usr/bin/nvidia-modprobe by path, libcuda, libnvidia-ml and
+	nvidia_drv.so among them. Turn the option off to keep no setuid binary
 	on the system. A third-party repository cannot set an option
 	default, so enable it in options.conf.
 
@@ -54,12 +61,17 @@ dev-libs/libglvnd-1.7.0-r1
 
 	but the tarball fetched under gitlab's new download scheme extracts
 	to ${PN}-v${PV}-<commit sha>, so src_prepare changes into a
-	directory that does not exist. gitlab.exlib globs for the hashed
-	name, but only when its type is ref, and libglvnd passes tag=.
+	directory that does not exist.
+
+	gitlab.exlib does repair this for WORK, including for tag=. The
+	breakage survives only because libglvnd.exlib builds from
+	MESON_SOURCE, which it sets itself and which that fixup never
+	touches.
 
 	This shadows ::x11's 1.7.0 by revision and renames the directory in
-	src_prepare. It should be deleted once the bug is fixed upstream.
-	It is here because nvidia-drivers depends on libglvnd.
+	src_prepare. No bug has been filed upstream. Delete it once ::x11's
+	libglvnd.exlib stops hardcoding MESON_SOURCE. It is here because
+	nvidia-drivers depends on libglvnd.
 
 x11-server/xlibre-server-25.1.12
 
@@ -67,10 +79,20 @@ x11-server/xlibre-server-25.1.12
 	::x11, not from the Gentoo overlay.
 
 	It blocks x11-server/xorg-server, because both install the server
-	binary, its modules and xorg-server.pc. Eighteen packages in ::x11
-	name xorg-server as a dependency, including every xf86-input-* and
-	xf86-video-* driver, so none of those can be installed alongside
-	this. A dummy xorg-server package to satisfy them is not written.
+	binary, its modules and xorg-server.pc. Nineteen packages in ::x11
+	name xorg-server as a dependency: every xf86-input-* and xf86-video-*
+	driver, and x11-server/xwayland. None of them can be installed
+	alongside this. A dummy xorg-server package to satisfy them is not
+	written.
+
+	The server is installed setuid root, as xorg-server is in ::x11,
+	except when the suid-wrapper option is on, in which case upstream
+	installs Xorg.wrap setuid instead and the binary in bindir is a
+	wrapper script.
+
+	XLibre installs its loadable modules under an ABI-tag directory,
+	modules/xlibre-25/, which xorg-server does not. Paths that name a
+	module directory have to carry the tag.
 
 	The xf86-* driver suggestions carried by xorg-server.exlib are
 	deliberately absent. XLibre renames the driver ABI, so the xf86-*
