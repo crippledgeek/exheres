@@ -1,11 +1,19 @@
 # Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
 # Distributed under the terms of the GNU General Public License v2
 
-# libwnck is not packaged anywhere in Exherbo. It is added here because
-# xfce-base/libxfce4windowing requires libwnck-3.0 for its X11 backend, and
-# at least one windowing backend must be enabled. Upstream renumbered to
-# GNOME's scheme at 40, but the installed API and pkg-config name are still
-# libwnck-3.0, so this satisfies the 3.14 minimum that Xfce asks for.
+# A version bump of gnome-desktop/libwnck, which ::gnome carries at 43.0-r2.
+# It lives in this category and slot deliberately: a package of the same name
+# is compared by version, so 43.3 supersedes theirs for anyone syncing this
+# repository, while x11-libs/libwnck would merely have collided with it over
+# the same installed files. ::xfce's packages already depend on this name.
+#
+# Upstream renumbered to GNOME's scheme at 40, but the installed API and
+# pkg-config name are still libwnck-3.0, so this satisfies the 3.14 minimum
+# that Xfce asks for.
+#
+# Unlike ::gnome's 43.0-r2 this needs no dev-util/intltool: 43.3 uses gettext
+# directly, and intltool would pull dev-perl/XML-Parser and then
+# dev-perl/File-ShareDir from ::perl, which is not synced here.
 
 require meson
 
@@ -14,7 +22,7 @@ HOMEPAGE="https://gitlab.gnome.org/GNOME/${PN}"
 DOWNLOADS="https://download.gnome.org/sources/${PN}/$(ever range 1)/${PNV}.tar.xz"
 
 LICENCES="LGPL-2.1"
-SLOT="3"
+SLOT="3.0"
 PLATFORMS="~amd64 ~x86"
 
 MYOPTIONS="
