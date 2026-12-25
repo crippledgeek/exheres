@@ -25,3 +25,39 @@ DEFAULT_SRC_PREPARE_PATCHES=(
     "${FILES}"/0010-drm-build-against-linux-7.4-atomic_create_state.patch
     "${FILES}"/0011-drm-support-relocated-drm_fbdev_helper-header.patch
 )
+
+MYOPTIONS="${MYOPTIONS}
+    nvidia-modprobe [[
+        description = [ Install the setuid helper that loads the modules and creates the device
+                        nodes on demand; without it both depend on the udev rules and on the
+                        modules already being loaded ]
+    ]]
+"
+
+# ::hardware's exlib walks NVIDIA's .manifest and installs each entry by its
+# class. There is no case for NVIDIA_MODPROBE or NVIDIA_MODPROBE_MANPAGE, so
+# nvidia-modprobe is silently dropped even though the manifest declares it
+#
+#     nvidia-modprobe 04755 NVIDIA_MODPROBE /usr/bin/
+#
+# and nine of the installed libraries, libcuda and libnvidia-ml among them,
+# reference /usr/bin/nvidia-modprobe by path. The binary ships prebuilt, so
+# nothing is compiled here.
+#
+# The udev rules the package installs already create the device nodes on
+# module load, which is most of what this helper does. What it adds is loading
+# the modules on demand for an unprivileged process. Turn the option off to
+# keep the setuid binary off the system and rely on the udev rules, in which
+# case the modules need loading at boot.
+src_install() {
+    nvidia-drivers_src_install
+
+    if option nvidia-modprobe ; then
+        exeinto /usr/$(exhost --target)/bin
+        doexe nvidia-modprobe
+        edo chmod 4755 "${IMAGE}"/usr/$(exhost --target)/bin/nvidia-modprobe
+
+        edo gunzip nvidia-modprobe.1.gz
+        doman nvidia-modprobe.1
+    fi
+}
