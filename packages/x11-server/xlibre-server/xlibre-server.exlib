@@ -199,11 +199,23 @@ xlibre-server_src_test() {
 xlibre-server_src_install() {
     meson_src_install
 
-    # mimic what autotools did, as xorg-server.exlib does. With suid-wrapper
-    # the real server is installed to libexecdir and bindir holds the Xorg.sh
-    # shell script, which Linux ignores the setuid bit on; upstream already
-    # installs Xorg.wrap mode r-sr-xr-x in that case.
-    option suid-wrapper || edo chmod u+s "${IMAGE}"/usr/$(exhost --target)/bin/Xorg
+    # ::x11's xorg-server.exlib sets this unconditionally, mimicking what
+    # autotools did. It is gated here instead.
+    #
+    # With a logind provider the server takes its DRM master and its input
+    # devices from logind and does not need to start as root, which is the
+    # whole point of building against logind; setting the bit anyway would
+    # hand root to a process that has a way not to need it.
+    #
+    # With suid-wrapper the real server is installed to libexecdir and bindir
+    # holds the Xorg.sh shell script, which Linux ignores the setuid bit on
+    # anyway; upstream already installs Xorg.wrap mode r-sr-xr-x there.
+    #
+    # So the bit is set only for a server with neither: no logind to ask and
+    # no wrapper to escalate through, which cannot start without it.
+    if ! option suid-wrapper && ! option providers:elogind && ! option providers:systemd-logind ; then
+        edo chmod u+s "${IMAGE}"/usr/$(exhost --target)/bin/Xorg
+    fi
 
     keepdir /etc/X11/
 

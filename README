@@ -86,10 +86,18 @@ x11-server/xlibre-server-25.1.12
 	alongside this. A dummy xorg-server package to satisfy them is not
 	written.
 
-	The server is installed setuid root, as xorg-server is in ::x11,
-	except when the suid-wrapper option is on, in which case upstream
-	installs Xorg.wrap setuid instead and the binary in bindir is a
-	wrapper script.
+	::x11's xorg-server is installed setuid root unconditionally. This
+	is not. The bit is set only when neither a logind provider nor
+	suid-wrapper is selected, which is the one configuration that
+	cannot start the server without it. With logind the server takes
+	its DRM master and input devices from logind and does not need to
+	start as root; with suid-wrapper upstream installs Xorg.wrap setuid
+	and the binary in bindir is a shell script, which Linux ignores the
+	bit on regardless.
+
+	This is a deliberate difference from ::x11 and it has a cost: if a
+	logind setup turns out not to grant what the server needs, X will
+	not start, where the unconditional bit would have papered over it.
 
 	XLibre installs its loadable modules under an ABI-tag directory,
 	modules/xlibre-25/, which xorg-server does not. Paths that name a
