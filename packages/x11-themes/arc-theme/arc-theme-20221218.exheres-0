@@ -1,0 +1,80 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+#
+# jnsh/arc-theme is the maintained continuation of horst3180/arc-theme, and is
+# the source Arch's arc-gtk-theme builds from. 20221218 is its newest release:
+# the branch has moved since, last commit 18 October 2025, but everything
+# unreleased is GNOME Shell and Budgie styling, so for a GTK 3 desktop the tag
+# is the correct target rather than a compromise.
+#
+# With transparency enabled the dark variant installs as "Arc-Dark", which is
+# the name both the GTK and xfwm4 theme settings expect.
+#
+# All four colour variants are built unconditionally. paludis only permits a
+# fixed set of option-group prefixes, linguas, providers, suggestion, targets
+# and build_options, so themes and variants cannot be option groups here. The
+# components stay as flat options because they pull real dependencies and
+# differ per desktop; the variants are only more generated CSS, and building
+# all of them is upstream's own default.
+#
+# The gtk2 theme builds but needs the Murrine GTK 2 engine to render, and that
+# engine is not packaged anywhere in Exherbo, so selecting gtk2 gives a theme
+# GTK 2 applications cannot use.
+#
+# DOWNLOADS deliberately takes the release asset and not the git archive. The
+# gtk3 assets build uses pre-rendered PNGs when they exist and otherwise falls
+# back to rendering assets.svg with inkscape, failing outright if inkscape is
+# absent. The release tarball ships the rendered PNGs; the GitHub source
+# archive ships one SVG and two PNGs, so building from it would drag the whole
+# of inkscape in as a build dependency for a theme.
+
+require meson
+
+SUMMARY="A flat theme with transparent elements"
+HOMEPAGE="https://github.com/jnsh/${PN}"
+DOWNLOADS="${HOMEPAGE}/releases/download/${PV}/${PNV}.tar.xz"
+
+LICENCES="GPL-3"
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+
+MYOPTIONS="
+    transparency [[ description = [ Transparent elements; without it the themes install under -solid names ] ]]
+    cinnamon
+    gnome-shell
+    gtk2 [[ description = [ GTK 2 theme; needs the Murrine engine, which Exherbo does not package ] ]]
+    gtk3
+    gtk4
+    metacity
+    plank
+    unity
+    xfwm [[ description = [ Xfce window manager theme ] ]]
+"
+
+DEPENDENCIES="
+    build:
+        dev-lang/sassc
+        dev-libs/glib:2 [[ note = [ glib-compile-resources ] ]]
+        virtual/pkg-config
+"
+
+src_configure() {
+    local t themes=()
+
+    for t in cinnamon gnome-shell gtk2 gtk3 gtk4 metacity plank unity xfwm; do
+        option "${t}" && themes+=( "${t}" )
+    done
+
+    [[ ${#themes[@]} -gt 0 ]] || die "at least one component theme option must be enabled"
+
+    MESON_SRC_CONFIGURE_PARAMS=(
+        -Dthemes="$( IFS=,; echo "${themes[*]}" )"
+        -Dvariants=dark,darker,light,lighter
+    )
+
+    MESON_SRC_CONFIGURE_OPTION_SWITCHES=(
+        transparency
+    )
+
+    meson_src_configure
+}
