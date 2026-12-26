@@ -1,0 +1,88 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+SUMMARY="Meta package for the Xfce 4.20 desktop environment"
+DESCRIPTION="
+Installs the Xfce 4.20 core as one unit, in the way Arch's xfce4 group does,
+with the optional components behind options so that whoever syncs this
+repository chooses which of them they want rather than having the choice made
+for them.
+
+THE CORE IS UNCONDITIONAL. The thirteen components below are what the Xfce
+project releases as the 4.20 series, so a package claiming to be Xfce 4.20
+cannot make them optional. They are pinned at >=4.20.0 rather than at exact
+versions, so point releases do not require a bump here.
+
+THE OPTIONAL COMPONENTS ALL DEFAULT OFF. None is needed for a working desktop
+and several are matters of taste.
+
+TWO THINGS TO KNOW BEFORE ENABLING ANY OF THEM. First, none is packaged in this
+repository yet, so they resolve to ::xfce, which has had no real package bump
+since 27 December 2024 and carries 4.18-era versions: xfce4-power-manager
+4.18.4, tumbler 4.18.2, thunar-volman 0.8.1-r2, xfce4-notifyd 0.9.6,
+xfce4-terminal 1.1.4, and xfce4-whiskermenu-plugin 2.8.3 against upstream's
+2.10.1. Second, that staleness is the whole reason this repository exists, so
+bumping them here is the follow-up work, and each one bumped improves what
+these options resolve to with no edit needed in this file.
+
+WHY FLAT OPTIONS RATHER THAN AN OPTION GROUP. Two group forms were tried and
+both failed, and the reason is worth recording. virtual/notification-daemon's
+parenthesised form carries 'number-selected = at-least-one', which is what lets
+paludis resolve the member states, and that annotation only makes sense for
+alternative providers rather than for components that are not alternatives to
+each other. x11-dri/libdrm's bare 'video_drivers: a b c' form failed the same
+way, because group member defaults come from profiles and 'video_drivers' is
+declared in no metadata in the tree at all. A custom group would therefore need
+repository metadata that does not exist here. Flat options default off, need
+nothing declared, and are what app-admin/sudo uses for 'pam'.
+
+NAMING. There is no desktop meta package anywhere in the Exherbo tree to copy,
+so 'xfce4-meta' and this shape are a judgement rather than a convention.
+"
+HOMEPAGE="https://www.xfce.org"
+
+LICENCES="GPL-2"
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+
+MYOPTIONS="
+    mousepad        [[ description = [ Text editor ] ]]
+    notifyd         [[ description = [ Notification daemon ] ]]
+    power-manager   [[ description = [ Power management ] ]]
+    ristretto       [[ description = [ Image viewer ] ]]
+    screensaver     [[ description = [ Screen locking and blanking ] ]]
+    screenshooter   [[ description = [ Screenshot tool ] ]]
+    taskmanager     [[ description = [ Task manager ] ]]
+    terminal        [[ description = [ Xfce terminal emulator ] ]]
+    thunar-volman   [[ description = [ Removable media management for Thunar ] ]]
+    tumbler         [[ description = [ Thumbnail service for Thunar ] ]]
+    whiskermenu     [[ description = [ Alternative application menu panel plugin ] ]]
+"
+
+DEPENDENCIES="
+    build+run:
+        xfce-base/exo[>=4.20.0]
+        xfce-base/garcon[>=4.20.0]
+        xfce-base/libxfce4ui[>=4.20.0]
+        xfce-base/libxfce4util[>=4.20.0]
+        xfce-base/libxfce4windowing[>=4.20.6]
+        xfce-base/Thunar[>=4.20.0]
+        xfce-base/xfce4-appfinder[>=4.20.0]
+        xfce-base/xfce4-panel[>=4.20.0]
+        xfce-base/xfce4-session[>=4.20.0]
+        xfce-base/xfce4-settings[>=4.20.0]
+        xfce-base/xfconf[>=4.20.0]
+        xfce-base/xfdesktop[>=4.20.0]
+        xfce-base/xfwm4[>=4.20.0]
+        mousepad? ( xfce-extra/mousepad )
+        notifyd? ( xfce-extra/xfce4-notifyd )
+        power-manager? ( xfce-extra/xfce4-power-manager )
+        ristretto? ( media-gfx/ristretto )
+        screensaver? ( xfce-extra/xfce4-screensaver )
+        screenshooter? ( xfce-extra/xfce4-screenshooter )
+        taskmanager? ( xfce-extra/xfce4-taskmanager )
+        terminal? ( xfce-extra/xfce4-terminal )
+        thunar-volman? ( xfce-extra/thunar-volman )
+        tumbler? ( xfce-extra/tumbler )
+        whiskermenu? ( xfce-extra/xfce4-whiskermenu-plugin )
+"

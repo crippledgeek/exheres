@@ -1,0 +1,41 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+#
+# Upstream has never tagged a release, so there is no version to point at and
+# the standing rule of taking the latest release has nothing to take. This is
+# therefore a dated snapshot of the branch head, 6d4a4aad of 21 February 2026,
+# which is also the commit Arch's numix-circle-icon-theme-git package builds.
+# Bumping means moving MY_COMMIT and the date in the version together.
+#
+# index.theme declares Inherits=Numix, so the base theme is a hard runtime
+# dependency rather than an optional fallback.
+
+require gtk-icon-cache
+
+MY_COMMIT="6d4a4aad60994e688ab9dc8f021cb4ec86e9e532"
+
+SUMMARY="Circular icon theme from the Numix project"
+HOMEPAGE="https://github.com/numixproject/${PN}"
+DOWNLOADS="${HOMEPAGE}/archive/${MY_COMMIT}.tar.gz -> ${PNV}.tar.gz"
+
+LICENCES="GPL-3"
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS=""
+
+DEPENDENCIES="
+    run:
+        x11-themes/hicolor-icon-theme
+        x11-themes/numix-icon-theme
+"
+
+WORK="${WORKBASE}/${PN}-${MY_COMMIT}"
+
+src_compile() {
+    :
+}
+
+src_install() {
+    insinto /usr/share/icons
+    doins -r Numix-Circle Numix-Circle-Light
+}
