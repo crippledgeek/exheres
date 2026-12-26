@@ -10,6 +10,8 @@ require vala [ vala_dep=true with_opt=true ]
 
 SUMMARY="Unified widgets library"
 
+HOMEPAGE="https://docs.xfce.org/xfce/${PN}/"
+
 SLOT="0"
 PLATFORMS="~amd64 ~x86"
 
