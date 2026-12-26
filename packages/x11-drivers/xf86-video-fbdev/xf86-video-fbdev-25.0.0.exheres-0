@@ -1,0 +1,17 @@
+# Copyright 2007 Alexander Færøy <ahf@exherbo.org>
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xlibre-driver
+
+SUMMARY="XLibre framebuffer video driver"
+
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS=""
+
+# 25.0.0 checks pciaccess unconditionally. The 0.5.1 release had an
+# --enable-pciaccess switch; it is gone upstream, so it is not carried over.
+DEPENDENCIES+="
+    build+run:
+        x11-libs/libpciaccess[>=0.8.0]
+"

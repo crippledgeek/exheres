@@ -1,0 +1,86 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+# Common machinery for the XLibre DDX drivers.
+#
+# XLibre maintains its own forks of all 54 device-dependent drivers under
+# github.com/X11Libre/, keeping the upstream xf86-* names. Its Compatibility
+# wiki page states plainly that the XLibre drivers should always be used with
+# the XLibre Xserver, because the server's module ABI is versioned and rises
+# with every major release, so a driver built from an X.org release is only
+# compatible by coincidence and only until the next ABI bump.
+#
+# ::x11's xorg.exlib cannot serve these. It branches on the version: a live
+# branch that fetches from gitlab.freedesktop.org and pulls in autotools, and
+# a release branch that hardcodes DOWNLOADS to xorg.freedesktop.org. A fixed
+# XLibre version is neither, so this exlib replaces it rather than wrapping it.
+#
+# Three consequences of taking the source from a git tag rather than a release
+# tarball, all handled here:
+#   - No release assets exist on any XLibre driver repository, so the archive
+#     endpoint is the only route. Same as x11-server/xlibre-server.
+#   - GitHub's generated archive unpacks to <repo>-<tag>, so WORK has to be
+#     pointed at it explicitly. Since the repository name is ${PN} and the tag
+#     is xlibre-${PN}-${PV}, that directory is ${PN}-xlibre-${PN}-${PV}.
+#   - The archive carries autogen.sh, configure.ac and Makefile.am but NO
+#     generated configure, which the X.org release tarballs did carry. Hence
+#     the autotools require below, whose src_prepare runs eautoreconf, and the
+#     build dependency on x11-utils/util-macros for the XORG_MACROS definitions
+#     that configure.ac expects.
+#
+# Installed on starforge as of 26 Dec 2026: autoconf 2.73, automake 1.20. The
+# automake list is newest-first; ::x11's scm branch stops at 1.16 and would not
+# match what is actually here.
+
+#
+# WHY THE SERVER IS A HARD DEPENDENCY, AND THE UPSTREAM BUG BEHIND IT.
+# ::x11's driver packages declare a dependency on x11-server/xorg-server. That
+# server cannot be installed alongside x11-server/xlibre-server, because both
+# install Xorg, X, Xvfb and gtf into the same exec prefix and neither registers
+# alternatives for them. On a system running XLibre the declared dependency
+# therefore makes every driver in ::x11 uninstallable, and without an input
+# driver the server enumerates keyboards and mice through udev and then
+# discards them with 'No input driver specified, ignoring this device'.
+#
+# xlibre-server installs xorg-server.pc and xorg-server.m4, so the build finds
+# the server SDK by pkg-config exactly as it would with xorg-server. The
+# drivers check for a module named xorg-server, not xlibre-server: XLibre keeps
+# the X.org pkg-config and macro names deliberately.
+#
+# This exlib is a local workaround for a packaging problem that belongs
+# upstream. The correct fix is a virtual/xorg-server that both servers provide,
+# with the driver packages in ::x11 depending on the virtual instead of on
+# xorg-server by name.
+
+require autotools [ supported_autoconf=[ 2.7 2.5 ] supported_automake=[ 1.20 1.16 ] ]
+
+export_exlib_phases pkg_setup
+
+HOMEPAGE="https://github.com/X11Libre/${PN}"
+DOWNLOADS="https://github.com/X11Libre/${PN}/archive/refs/tags/xlibre-${PN}-${PV}.tar.gz"
+
+LICENCES="X11"
+SLOT="0"
+
+WORK="${WORKBASE}"/${PN}-xlibre-${PN}-${PV}
+
+DEPENDENCIES+="
+    build:
+        virtual/pkg-config
+        x11-proto/xorgproto
+        x11-utils/util-macros[>=1.13.0]
+    build+run:
+        x11-server/xlibre-server
+"
+
+DEFAULT_SRC_CONFIGURE_PARAMS=(
+    --prefix=/usr
+    --exec_prefix=/usr/$(exhost --target)
+)
+
+xlibre-driver_pkg_setup() {
+    # These drivers pull further xorg modules at runtime through
+    # xf86LoadSubModule, so the shared object carries undefined symbols on
+    # purpose. Linking it with -Wl,-z,now makes loading it fail outright.
+    LDFLAGS+=" -Wl,-z,lazy"
+}
