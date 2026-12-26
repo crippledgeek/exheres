@@ -1,0 +1,112 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+#
+# kitty is Python, C and Go together and builds through its own setup.py rather
+# than a conventional build system, so the phases here drive setup.py directly.
+# Three things need handling that an ordinary package does not.
+#
+# The Go modules are not vendored. go.mod pulls in around fourteen of them and
+# neither the release tarball nor the git archive carries a vendor directory,
+# so src_prepare opens the sandbox for `go mod download` and closes it again.
+# That is the same pattern arbor's go.exlib uses, and it cannot use that exlib
+# directly because the exlib's own phases assume `go build` rather than setup.py.
+#
+# setup.py's linux-package lays files out as <prefix>/bin, <prefix>/<libdir>/
+# kitty and <prefix>/share, and the launcher resolves its library tree at run
+# time as ../<libdir>/kitty relative to itself. Pointing prefix at
+# /usr/$(exhost --target) keeps that relative path correct under Exherbo's
+# multiarch layout. share is then moved to /usr/share, where Exherbo keeps
+# architecture independent data; terminfo, the desktop file, icons, manpages
+# and html docs all move with it.
+#
+# linux-package builds and installs in one step, so there is nothing for
+# src_compile to do. That also means nothing is built when src_test would run,
+# so the default `make test` cannot work: it execs a launcher that only exists
+# after an in-place build. Tests are restricted rather than faked.
+
+SUMMARY="GPU accelerated, cross platform terminal emulator"
+HOMEPAGE="https://sw.kovidgoyal.net/${PN}/"
+DOWNLOADS="https://github.com/kovidgoyal/${PN}/releases/download/v${PV}/${PNV}.tar.xz"
+
+LICENCES="GPL-3"
+SLOT="0"
+PLATFORMS="~amd64"
+
+# The test suite execs an in-tree launcher that linux-package never produces,
+# and it needs a terminal to run in besides.
+RESTRICT="test"
+
+MYOPTIONS="
+    debug [[ description = [ Build the extension modules with debugging symbols ] ]]
+"
+
+DEPENDENCIES="
+    build:
+        dev-lang/go[>=1.26.0]
+        sys-libs/wayland-protocols
+        virtual/pkg-config
+    build+run:
+        dev-lang/python:*[>=3.12]
+        dev-libs/libglvnd
+        dev-libs/librsync
+        dev-libs/openssl
+        dev-libs/simde
+        dev-libs/xxHash
+        media-libs/fontconfig
+        media-libs/freetype:2
+        media-libs/lcms2
+        media-libs/libpng
+        sys-apps/dbus
+        sys-libs/wayland
+        sys-libs/zlib
+        x11-libs/cairo [[ note = [ provides cairo-fc ] ]]
+        x11-libs/harfbuzz[>=1.5]
+        x11-libs/libX11
+        x11-libs/libXcursor
+        x11-libs/libXi
+        x11-libs/libxkbcommon[X] [[ note = [ provides xkbcommon-x11 ] ]]
+        x11-libs/libXrandr
+"
+
+_kitty_build_env() {
+    # paludis puts the correct pkg-config for the target in PKG_CONFIG, which
+    # here is x86_64-pc-linux-gnu-pkg-config. setup.py does not read that
+    # variable: it reads PKGCONFIG_EXE and otherwise calls a bare pkg-config,
+    # which fails in the build environment and surfaces as "The package
+    # libxxhash was not found on your system". Point one at the other.
+    export PKGCONFIG_EXE="${PKG_CONFIG:-pkg-config}"
+
+    export GOPATH="${WORKBASE}"/gopath
+    export GOCACHE="${WORKBASE}"/gocache
+    export GOMODCACHE="${WORKBASE}"/gomodcache
+    export GOFLAGS="-mod=readonly"
+    export HOME="${WORKBASE}"
+}
+
+src_prepare() {
+    default
+
+    _kitty_build_env
+
+    esandbox disable_net
+    edo go mod download -x
+    esandbox enable_net
+}
+
+src_compile() {
+    :
+}
+
+src_install() {
+    local host=$(exhost --target)
+
+    _kitty_build_env
+
+    edo python3 setup.py linux-package \
+        --prefix="${IMAGE}"/usr/${host} \
+        --libdir-name=lib \
+        --verbose \
+        $(option debug --debug '')
+
+    edo mv "${IMAGE}"/usr/${host}/share "${IMAGE}"/usr/share
+}
