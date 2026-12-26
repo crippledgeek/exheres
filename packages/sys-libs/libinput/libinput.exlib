@@ -1,4 +1,5 @@
 # Copyright 2014-2015 Morgane "Sardem FF7" Glidic <sardemff7@exherbo.org>
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
 # Distributed under the terms of the GNU General Public License v2
 
 require gitlab [ prefix=https://gitlab.freedesktop.org new_download_scheme=true suffix=tar.bz2 ]
