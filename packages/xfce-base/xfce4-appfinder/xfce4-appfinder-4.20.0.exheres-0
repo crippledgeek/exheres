@@ -12,7 +12,7 @@
 require xfce-4-20
 
 SUMMARY="Application launcher and finder for the Xfce desktop"
-HOMEPAGE="https://www.xfce.org/projects/${PN}/"
+HOMEPAGE="https://docs.xfce.org/xfce/${PN}/"
 
 SLOT="0"
 PLATFORMS="~amd64 ~x86"
