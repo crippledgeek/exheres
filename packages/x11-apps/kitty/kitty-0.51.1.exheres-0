@@ -43,6 +43,10 @@ MYOPTIONS="
 DEPENDENCIES="
     build:
         dev-lang/go[>=1.26.0]
+        fonts/nerd-fonts-symbols-only [[
+            description = [ setup.py resolves SymbolsNFM with fc-list and copies it
+                            into the package; there is no fallback on Linux ]
+        ]]
         sys-libs/wayland-protocols
         virtual/pkg-config
     build+run:
