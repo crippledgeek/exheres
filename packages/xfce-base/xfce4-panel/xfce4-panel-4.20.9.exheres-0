@@ -1,0 +1,61 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+# Based on xfce4-panel-4.18.6-r1.exheres-0 from the ::xfce repository, which is:
+#     Copyright 2008, 2009 Ingmar Vanhassel <ingmar@exherbo.org>
+
+require xfce-4-20
+
+SUMMARY="Xfce panel"
+HOMEPAGE="https://docs.xfce.org/xfce/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+
+# 4.20 splits the windowing backends and moves the window-list and tasklist
+# plugins onto libxfce4windowing, so libwnck is now needed only for X11.
+# gtk-layer-shell positions the panel on a Wayland compositor and is useless
+# without the wayland backend.
+MYOPTIONS="
+    debug
+    dbusmenu [[ description = [ StatusNotifier and application indicator support in the systray ] ]]
+    gtk-layer-shell [[ requires = [ wayland ] ]]
+    (
+        wayland
+        x11
+    ) [[ number-selected = at-least-one ]]
+    ( linguas: am ar ast az be bg bn ca cs da de el en_AU en_GB eo es et eu fi fr gl he hr hu hy_AM
+               hye id ie is it ja ka kk ko la lo lt lv ms nb nl nn oc pa pl pt pt_BR ro ru si sk sl
+               sq sr sv te th tr tt ug uk ur ur_PK vec vi zh_CN zh_HK zh_TW )
+"
+
+DEPENDENCIES="
+    build+run:
+        dev-libs/glib:2[>=2.72.0]
+        x11-libs/cairo[>=1.16]
+        x11-libs/gtk+:3[>=3.24.0]
+        xfce-base/exo[>=4.18.0]
+        xfce-base/garcon[>=4.18.0]
+        xfce-base/libxfce4ui[>=4.18.0]
+        xfce-base/libxfce4util[>=4.18.0]
+        xfce-base/libxfce4windowing[>=4.20.6]
+        xfce-base/xfconf[>=4.18.0]
+        dbusmenu? ( dev-libs/libdbusmenu:0.4[>=16.04.0] )
+        gtk-layer-shell? ( wayland-libs/gtk-layer-shell[>=0.7.0] )
+        wayland? ( sys-libs/wayland[>=1.20] )
+        x11? (
+            gnome-desktop/libwnck:3.0[>=3.0]
+            x11-libs/libX11[>=1.6.7]
+            x11-libs/libXext[>=1.0.0]
+        )
+"
+
+DEFAULT_SRC_CONFIGURE_PARAMS=(
+    --enable-nls
+)
+DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
+    debug
+    dbusmenu
+    'gtk-layer-shell gtk-layer-shell'
+    wayland
+    x11
+)

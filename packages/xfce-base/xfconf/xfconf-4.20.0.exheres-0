@@ -1,0 +1,57 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+# Based on xfconf-4.18.3.exheres-0 from the ::xfce repository, which is:
+#     Copyright 2008, 2009 Ingmar Vanhassel <ingmar@exherbo.org>
+#     Based in part upon 'libxfce4util-4.4.2.ebuild' from Gentoo, which is:
+#         Copyright 1999-2008 Gentoo Foundation.
+
+require xfce-4-20
+require vala [ vala_dep=true with_opt=true ]
+require bash-completion
+
+SUMMARY="Simple client-server configuration storage and query system"
+HOMEPAGE="https://docs.xfce.org/xfce/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS="
+    debug
+    gtk-doc
+    gobject-introspection
+    vapi [[ requires = [ gobject-introspection ] ]]
+    ( linguas: ar ast be bg bn ca cs da de el en_AU en_CA en_GB es et eu fi fr gl he hi hr hu hy_AM
+               hye id is it ja kab kk ko lt lv ms nb nl nn oc pa pl pt pt_BR ro ru si sk sl sq sr sv
+               te th tr ug uk ur ur_PK zh_CN zh_HK zh_TW )
+"
+
+# fail, last checked 4.16.0
+RESTRICT="test"
+
+DEPENDENCIES="
+    build:
+        gtk-doc? ( dev-doc/gtk-doc )
+    build+run:
+        dev-libs/glib:2[>=2.72.0][gobject-introspection(+)?]
+        xfce-base/libxfce4util[>=4.17.3]
+        gobject-introspection? ( gnome-desktop/gobject-introspection:1[>=1.72.0] )
+"
+
+DEFAULT_SRC_CONFIGURE_PARAMS=(
+    --enable-gsettings-backend
+    --enable-nls
+)
+
+DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
+    debug
+    "gobject-introspection introspection"
+    gtk-doc
+    "vapi vala"
+)
+
+DEFAULT_SRC_CONFIGURE_OPTION_WITHS=(
+    "bash-completion bash-completion-dir ${BASHCOMPLETIONDIR}"
+)
+
+src_install() {
+    default
+}

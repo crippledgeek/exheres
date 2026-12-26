@@ -1,0 +1,31 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+#
+# JetBrains Mono patched with the Nerd Fonts glyph set. Ninety-six faces: the
+# normal and no-ligature variants, each in mono, proportional and default
+# spacing, across the full weight range.
+#
+# The release tarball unpacks flat, with no top level directory, so WORK points
+# at WORKBASE. The licence is the font's own, OFL-1.1, rather than the Nerd
+# Fonts project's MIT, because the glyphs patched in do not relicense the face.
+
+require xfont
+
+MY_PN="JetBrainsMono"
+FONT="jetbrains-mono-nerd"
+
+SUMMARY="JetBrains Mono patched with the Nerd Fonts glyph set"
+HOMEPAGE="https://github.com/ryanoasis/nerd-fonts"
+DOWNLOADS="${HOMEPAGE}/releases/download/v${PV}/${MY_PN}.tar.xz"
+
+LICENCES="OFL-1.1"
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS=""
+
+WORK="${WORKBASE}"
+
+src_install() {
+    insinto /usr/share/fonts/X11/${FONT}
+    doins *.ttf
+}

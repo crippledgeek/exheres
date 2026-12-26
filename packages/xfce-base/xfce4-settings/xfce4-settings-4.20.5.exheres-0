@@ -1,0 +1,107 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+# Based on xfce4-settings-4.18.6.exheres-0 from the ::xfce repository, which is:
+#     Copyright 2008, 2009 Ingmar Vanhassel <ingmar@exherbo.org>
+#     Copyright 2011 Mickaël Guérin <kael@crocobox.org>
+#     Copyright 2015 Kylie McClain <somasis@exherbo.org>
+#     Based in part upon 'xfce4-session-4.4.2.ebuild' from Gentoo, which is:
+#         Copyright 1999-2008 Gentoo Foundation.
+#
+# Four changes from the 4.18 exheres, each verified against 4.20.5's configure.ac:
+#
+#   --enable-pluggable-dialogs no longer exists; configure.ac does not mention
+#   pluggable dialogs at all, so that parameter is dropped.
+#
+#   x11-drivers/xf86-input-libinput was declared twice in the 4.18 exheres, once
+#   unconditionally at >=1.4.0 and once under the libinput option at >=0.6.0.
+#   configure only ever checks it through XDT_CHECK_OPTIONAL_PACKAGE([LIBINPUT]),
+#   so only the optional declaration is kept.
+#
+#   sys-apps/upower no longer carries [gobject-introspection]. xfsettingsd uses
+#   upower through displays-upower.c against the libupower-glib C API, and no
+#   file in the tree imports it through introspection.
+#
+#   X11 and Wayland are now optional features rather than assumptions, so the
+#   windowing backends follow the same at-least-one group as the rest of the set.
+#   gtk-layer-shell is gated on wayland because configure forces it off without it.
+
+require xfce-4-20
+
+SUMMARY="Xfce settings manager"
+HOMEPAGE="https://docs.xfce.org/xfce/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+
+MYOPTIONS="
+    colord
+    cursor-themes [[ description = [ Cursor theme selection ] ]]
+    debug
+    gtk-layer-shell [[ description = [ Layer shell positioning for dialogs ] requires = [ wayland ] ]]
+    keyboard-layout [[ description = [ Keyboard layout selection through libxklavier ] ]]
+    libinput [[ description = [ Touchpad and pointer settings through the libinput driver ] ]]
+    libnotify [[ description = [ Notifications on settings changes ] ]]
+    sound-settings [[ description = [ Sound XSETTINGS in the GUI, through libcanberra ] ]]
+    upower
+    (
+        wayland
+        x11
+    ) [[ number-selected = at-least-one ]]
+    ( linguas: am ar ast az be be@tarask bg bn ca cs da de el en_AU en_CA en_GB es et eu fi fr gl
+               he hr hu hy_AM hye id ie is it ja ka kab kk ko lo lt lv ms nb nl nn oc pa pl pt
+               pt_BR ro ru si sk sl sq sr sv te th tr tt ug uk ur ur_PK vi zh_CN zh_HK zh_TW )
+"
+
+DEPENDENCIES="
+    build:
+        x11-proto/xorgproto
+    build+run:
+        dev-libs/glib:2[>=2.72.0]
+        sys-apps/pnp-data
+        x11-libs/gtk+:3[>=3.24.0]
+        x11-libs/libXrandr[>=1.5.0]
+        xfce-base/exo[>=4.18.0]
+        xfce-base/garcon[>=4.18.0]
+        xfce-base/libxfce4ui[>=4.19.5]
+        xfce-base/libxfce4util[>=4.18.0]
+        xfce-base/xfconf[>=4.19.3]
+        colord? ( sys-apps/colord[>=1.0.2] )
+        cursor-themes? ( x11-libs/libXcursor[>=1.1.0] )
+        gtk-layer-shell? ( wayland-libs/gtk-layer-shell[>=0.7.0] )
+        keyboard-layout? ( x11-libs/libxklavier[>=5.0] )
+        libinput? ( x11-drivers/xf86-input-libinput[>=0.6.0] )
+        libnotify? ( x11-libs/libnotify[>=0.7.8] )
+        sound-settings? ( media-libs/libcanberra )
+        upower? ( sys-apps/upower[>=0.99.10] )
+        wayland? ( sys-libs/wayland[>=1.20] )
+        x11? (
+            media-libs/fontconfig[>=2.6.0]
+            x11-libs/libX11[>=1.6.7]
+            x11-libs/libXext[>=1.0.0]
+            x11-libs/libXi[>=1.2.0]
+        )
+    run:
+        dev-lang/python:*[>=3.0] [[ note = [ xfce4-compose-mail is a python3 script ] ]]
+        gnome-desktop/gsettings-desktop-schemas
+    recommendation:
+        cursor-themes? ( x11-data/xcursor-themes )
+"
+
+DEFAULT_SRC_CONFIGURE_PARAMS=(
+    --enable-xrandr
+    --with-pnp-ids-path=/usr/share/misc/pnp.ids
+)
+
+DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
+    colord
+    'cursor-themes xcursor'
+    debug
+    'gtk-layer-shell gtk-layer-shell'
+    'keyboard-layout libxklavier'
+    'libinput xorg-libinput'
+    libnotify
+    sound-settings
+    'upower upower-glib'
+    wayland
+    x11
+)
