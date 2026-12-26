@@ -1,0 +1,19 @@
+# Copyright 2014 Morgane "Sardem FF7" Glidic <sardemff7@exherbo.org>
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xlibre-driver
+
+SUMMARY="XLibre libinput-based input driver"
+
+# The exlib defaults to X11, which is right for the video drivers. This one is
+# MIT, per its own COPYING.
+LICENCES="MIT"
+
+PLATFORMS="~amd64 ~armv8"
+MYOPTIONS=""
+
+DEPENDENCIES+="
+    build+run:
+        sys-libs/libinput[>=1.11.0]
+"

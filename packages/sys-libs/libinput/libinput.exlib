@@ -1,0 +1,81 @@
+# Copyright 2014-2015 Morgane "Sardem FF7" Glidic <sardemff7@exherbo.org>
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require gitlab [ prefix=https://gitlab.freedesktop.org new_download_scheme=true suffix=tar.bz2 ]
+require meson udev-rules
+
+export_exlib_phases src_install
+
+SUMMARY="Input device management and event handling library"
+HOMEPAGE+=" https://www.freedesktop.org/wiki/Software/${PN}"
+
+LICENCES="MIT"
+SLOT="0"
+MYOPTIONS="
+    doc
+    wacom [[ description = [ Use libwacom for tablet identification ] ]]
+    zsh-completion
+    ( providers: eudev systemd ) [[ number-selected = exactly-one ]]
+"
+
+# Needs root to inject fake devices
+RESTRICT="test"
+
+DEPENDENCIES="
+    build:
+        virtual/pkg-config
+        doc? (
+            app-doc/doxygen[>=1.8.3][dot]
+            dev-python/recommonmark
+            dev-python/Sphinx
+            dev-python/sphinx_rtd_theme
+        )
+    build+run:
+        x11-libs/libevdev[>=1.10.0]
+        x11-libs/mtdev[>=1.1.0]
+        providers:eudev? ( sys-apps/eudev )
+        providers:systemd? ( sys-apps/systemd[>=221] )
+        wacom? ( x11-libs/libwacom[>=0.27] )
+    test:
+        dev-libs/check[>=0.9.10]
+        dev-util/valgrind
+"
+
+MESON_SRC_CONFIGURE_PARAMS=(
+    -Dautoload-plugins=false
+    -Dcoverity=false
+    -Ddebug-gui=false
+    -Dinstall-tests=false
+    -Dinternal-event-debugging=false
+    -Dlua-plugins=disabled
+    -Dmtdev=true
+    -Dudev-dir=${UDEVDIR}
+)
+
+MESON_SRC_CONFIGURE_OPTION_SWITCHES=(
+    'doc documentation'
+    'wacom libwacom'
+    'zsh-completion zshcompletiondir /usr/share/zsh/site-functions no'
+)
+
+MESON_SRC_CONFIGURE_TESTS=(
+    '-Dtests=true -Dtests=false'
+)
+
+libinput_src_install() {
+    meson_src_install
+
+    if option doc ; then
+        edo pushd "${WORK}"/doc
+        docinto apidoc
+        dodoc -r html
+        edo cd "${WORK}"/Documentation
+        docinto user
+        dodoc -r .
+        edo popd
+    fi
+
+    keepdir /etc/${PN}
+}
+
