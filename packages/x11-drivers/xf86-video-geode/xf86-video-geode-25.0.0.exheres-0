@@ -6,9 +6,22 @@ require xlibre-driver
 SUMMARY="XLibre video driver for AMD Geode"
 
 PLATFORMS="~amd64 ~x86"
-MYOPTIONS=""
+MYOPTIONS="
+    geodegx       [[ description = [ Geode GX support as well as LX ] ]]
+    geodegx-panel [[ description = [ Flat panel support on the Geode GX ] ]]
+    ztv           [[ description = [ Video4Linux based ZTV capture driver ] ]]
+"
 
 DEPENDENCIES+="
     build+run:
         x11-libs/libpciaccess[>=0.8.0]
 "
+
+# All three default on or auto upstream, so the matching options.conf.d entry
+# is what keeps that behaviour; Exherbo options default off. ztv needs the V4L2
+# headers, which come with the kernel headers already present.
+DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
+    geodegx
+    geodegx-panel
+    ztv
+)
