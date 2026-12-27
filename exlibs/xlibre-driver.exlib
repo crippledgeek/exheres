@@ -73,6 +73,21 @@ DEPENDENCIES+="
         x11-server/xlibre-server
 "
 
+# OPTIONS ACROSS THE DRIVER SET, audited 27 Dec 2026 against all 35 packages.
+#
+# Thirty-four of the thirty-five offer --with-xorg-module-dir, and a handful
+# add --with-sdkdir, --with-xorg-conf-dir, --with-udev-rules-dir and three
+# --with-hal-*-dir switches. Every one of those is an install path and is
+# already correct by default here, so none is exposed. xf86-video-v4l offers
+# no configure switches at all.
+#
+# Nine drivers do carry genuine feature options and expose them in their own
+# exheres: dri on mach64, mga, r128, savage, sis and tdfx; exa on mach64, mga
+# and r128; geodegx, geodegx-panel and ztv on geode; libudev on vmmouse; and
+# debug on joystick. The remaining twenty-six have nothing to offer beyond
+# paths, which is why MYOPTIONS stays empty in those files rather than being
+# an oversight.
+
 DEFAULT_SRC_CONFIGURE_PARAMS=(
     --prefix=/usr
     --exec_prefix=/usr/$(exhost --target)

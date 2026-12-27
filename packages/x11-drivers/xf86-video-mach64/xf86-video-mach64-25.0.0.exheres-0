@@ -6,10 +6,25 @@ require xlibre-driver
 SUMMARY="XLibre video driver for ATI Mach64"
 
 PLATFORMS="~amd64 ~x86"
-MYOPTIONS=""
+MYOPTIONS="
+    dri [[ description = [ Direct Rendering Infrastructure support ] ]]
+    exa [[ description = [ EXA acceleration architecture ] ]]
+"
 
 DEPENDENCIES+="
     build+run:
         x11-libs/libpciaccess[>=0.12.901]
-        x11-dri/libdrm[>=2.2]
+        dri? ( x11-dri/libdrm[>=2.2] )
 "
+
+# dri defaults to auto upstream and needs libdrm and xf86driproto, both
+# packaged, so it is a real choice here rather than an exclusion.
+# exa defaults to ENABLED upstream. Exherbo options default off, so the
+# matching options.conf.d entry is what keeps upstream's behaviour.
+#
+# --with-xorg-module-dir and the other --with-*dir switches are install paths,
+# correct by default; see xlibre-driver.exlib.
+DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
+    dri
+    exa
+)
