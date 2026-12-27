@@ -6,10 +6,21 @@ require xlibre-driver
 SUMMARY="XLibre video driver for 3dfx Banshee and Voodoo3"
 
 PLATFORMS="~amd64 ~x86"
-MYOPTIONS=""
+MYOPTIONS="
+    dri [[ description = [ Direct Rendering Infrastructure support ] ]]
+"
 
 DEPENDENCIES+="
     build+run:
         x11-libs/libpciaccess[>=0.8.0]
-        x11-dri/libdrm[>=2.0]
+        dri? ( x11-dri/libdrm[>=2.0] )
 "
+
+# dri defaults to auto upstream and needs libdrm and xf86driproto, both
+# packaged, so it is a real choice here rather than an exclusion.
+#
+# --with-xorg-module-dir and the other --with-*dir switches are install paths,
+# correct by default; see xlibre-driver.exlib.
+DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
+    dri
+)
