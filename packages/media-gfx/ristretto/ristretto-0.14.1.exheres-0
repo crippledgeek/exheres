@@ -24,6 +24,10 @@ DEPENDENCIES+="
         X? ( x11-libs/libX11[>=1.6.7] )
 "
 
+# service-name-prefix replaces org.freedesktop.thumbnails as the D-Bus name
+# prefix ristretto uses to reach Tumbler. Changing it only makes sense when a
+# differently-named thumbnailer is installed alongside, which is a packaging
+# decision rather than a user choice, so it is left at upstream's empty default.
 MESON_SRC_CONFIGURE_OPTION_FEATURES=(
     'X libx11'
 )
