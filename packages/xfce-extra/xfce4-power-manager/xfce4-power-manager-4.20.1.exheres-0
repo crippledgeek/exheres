@@ -1,0 +1,45 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xfce-4-20 [ module=xfce ]
+
+SUMMARY="Power manager for the Xfce desktop"
+HOMEPAGE="https://docs.xfce.org/xfce/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS="
+    X
+    panel-plugins [[ description = [ Build the battery and brightness panel plugins ] ]]
+    polkit        [[ description = [ Authorise suspend and hibernate through polkit ] ]]
+"
+
+DEPENDENCIES+="
+    build+run:
+        dev-libs/glib:2[>=2.72.0]
+        sys-apps/upower[>=0.99.10]
+        x11-libs/gtk+:3[>=3.24.0][X?]
+        x11-libs/libnotify[>=0.7.8]
+        xfce-base/libxfce4ui[>=4.18.4]
+        xfce-base/libxfce4util[>=4.19.4]
+        xfce-base/xfconf[>=4.12.0]
+        X? (
+            x11-libs/libX11[>=1.6.7]
+            x11-libs/libXext[>=1.0.0]
+            x11-libs/libXrandr[>=1.5.0]
+        )
+        panel-plugins? ( xfce-base/xfce4-panel[>=4.14.0] )
+        polkit? ( sys-auth/polkit:1[>=0.102] )
+"
+
+# The Wayland feature needs the gdk-wayland backend, which gtk+:3 here is not
+# built with, so it is left off rather than offered.
+DEFAULT_SRC_CONFIGURE_PARAMS=(
+    --disable-wayland
+)
+
+DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
+    'X x11'
+    'panel-plugins'
+    'polkit'
+)
