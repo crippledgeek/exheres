@@ -106,6 +106,19 @@ src_install() {
 
     _kitty_build_env
 
+    # setup.py's compile_python byte-compiles the Python tree with
+    # multiprocessing, which opens a Unix socket under ${TEMP}. sydbox denies
+    # the bind and setup.py dies partway through install with an access
+    # violation, after everything has already compiled and linked:
+    #
+    #     sydbox: bind(-1, unix:.../temp/pymp-XXXXXXXX/sock-XXXXXXXXXXXX)
+    #
+    # The socket never leaves the build directory, so it is allowed rather
+    # than worked around. Both rules are needed: one for the listening end and
+    # one for the workers connecting back to it.
+    esandbox allow_net "unix:${TEMP}/pymp-*/sock-*"
+    esandbox allow_net --connect "unix:${TEMP}/pymp-*/sock-*"
+
     edo python3 setup.py linux-package \
         --prefix="${IMAGE}"/usr/${host} \
         --libdir-name=lib \
