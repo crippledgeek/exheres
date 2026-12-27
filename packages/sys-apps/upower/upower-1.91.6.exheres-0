@@ -1,0 +1,112 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+#
+# Carried here ONLY to change suffix=tar.bz2 to suffix=tar.gz, and identical to
+# ::desktop's copy in every other respect.
+#
+# gitlab.freedesktop.org serves the same gzip bytes whatever archive extension
+# is requested: on 26 Dec 2026 the .tar.bz2 and .tar.gz URLs for v1.91.6 both
+# returned the identical 227960-byte gzip file, and .tar.xz returned an HTML
+# error page. So the name paludis gives the distfile disagrees with its
+# contents and unpack refuses it, which breaks sys-apps/upower for anyone on
+# this repository rather than only here. The archive's top directory is
+# upower-v1.91.6 either way, so MESON_SOURCE below is already correct and
+# nothing else needs changing.
+#
+# REMOVE THIS PACKAGE once ::desktop carries the fix.
+# Copyright 2010 Saleem Abdulrasool <compnerd@compnerd.org>
+# Distributed under the terms of the GNU General Public License v2
+
+require gitlab [ prefix=https://gitlab.freedesktop.org new_download_scheme=true tag=v${PV} suffix=tar.gz ] \
+    66-service \
+    systemd-service \
+    udev-rules \
+    zsh-completion \
+    option-renames [ renames=[ 'systemd providers:systemd' ] ] \
+    meson
+
+SUMMARY="An abstraction for enumerating power devices"
+HOMEPAGE+=" https://${PN}.freedesktop.org"
+
+LICENCES="GPL-2"
+SLOT="0"
+PLATFORMS="~amd64 ~armv8 ~x86"
+MYOPTIONS="
+    gobject-introspection
+    gtk-doc
+    idevice [[ description = [ Enable support for iPod, iPad, and iPhone battery status ] ]]
+    ( providers: elogind pm-utils systemd ) [[
+        *description = [ Suspend/Resume provider ]
+        number-selected = at-most-one
+    ]]
+"
+
+# uses system dbus socket
+RESTRICT="test"
+
+DEPENDENCIES="
+    build:
+        dev-libs/libxslt
+        sys-devel/gettext[>=0.19.8]
+        virtual/pkg-config[>=0.21]
+        gobject-introspection? ( gnome-desktop/gobject-introspection:1[>=0.9.9] )
+        gtk-doc? ( dev-doc/gtk-doc[>=1.11] )
+    build+run:
+        dev-libs/glib:2[>=2.76][gobject-introspection(+)?]
+        gnome-desktop/libgudev[>=238]
+        sys-auth/polkit:1[>=0.103]
+        idevice? (
+            app-pda/libimobiledevice:1.0[>=0.9.7]
+            dev-libs/libplist:2.0
+        )
+    run:
+        providers:elogind? ( sys-auth/elogind )
+        providers:pm-utils? ( sys-power/pm-utils[>=1.4.1] )
+        providers:systemd? ( sys-apps/systemd )
+"
+
+DEFAULT_SRC_PREPARE_PATCHES=(
+    "${FILES}"/${PN}-1.90.7-xsltproc-no-net.patch
+)
+
+MESON_SOURCE="${WORKBASE}/${PN}-v${PV}"
+
+MESON_SRC_CONFIGURE_PARAMS=(
+    -Dhistorydir=/var/lib/upower
+    -Dinstalled_tests=false
+    -Dman=true
+    -Dos_backend=linux
+    -Dpolkit=enabled
+    -Dstatedir=/var/lib/upower
+    -Dsystemdsystemunitdir="${SYSTEMDSYSTEMUNITDIR}"
+    -Dudevhwdbdir="${UDEVHWDBDIR}"
+    -Dudevrulesdir="${UDEVRULESDIR}"
+)
+
+MESON_SRC_CONFIGURE_OPTION_SWITCHES=(
+    gtk-doc
+    "zsh-completion zshcompletiondir ${ZSHCOMPLETIONDIR} no"
+)
+
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    'gobject-introspection introspection'
+    idevice
+)
+
+src_install() {
+    meson_src_install
+
+    install_66_files
+
+    # history directory is created at runtime if missing
+    edo rm -r "${IMAGE}"/var
+}
+
+pkg_postinst() {
+    local cruft=( /etc/dbus-1/system.d/org.freedesktop.UPower.conf )
+    for file in ${cruft[@]}; do
+        if test -f "${file}" ; then
+            nonfatal edo rm "${file}" || ewarn "removing ${file} failed"
+        fi
+    done
+}
+
