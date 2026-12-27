@@ -79,7 +79,7 @@ MYOPTIONS="
         *description = [ Logind support ]
         number-selected = at-most-one
     ]]
-    ( int10: stub x86emu vm86 ) [[
+    ( int10-stub int10-x86emu int10-vm86 ) [[
         *description = [ Backend for the Xorg int10 BIOS call interface ]
         number-selected = exactly-one
     ]]
@@ -274,7 +274,9 @@ xlibre-server_src_configure() {
         $(meson_switch xvfb)
         $(meson_switch xvmc)
 
-        -Dint10=$(option int10)
+        -Dint10=$(if option int10-x86emu; then echo x86emu
+                  elif option int10-vm86; then echo vm86
+                  else echo stub; fi)
 
         $(if option providers:elogind || option providers:systemd-logind; then
               echo -Dsystemd_logind=true
