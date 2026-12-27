@@ -35,11 +35,31 @@ HOMEPAGE="https://docs.xfce.org/xfce/${PN}/"
 SLOT="0"
 PLATFORMS="~amd64 ~x86"
 
-# desktop-icons, desktop-menu, file-icons and thunarx stay forced on, as in the
-# 4.18 exheres: they are what xfdesktop is for rather than tunables.
+# Everything configure.ac offers is exposed. Only tests stays fixed.
+#
+# desktop-icons, desktop-menu, file-icons and thunarx were forced on here and
+# in the 4.18 exheres, on the reasoning that they are what xfdesktop is for.
+# They are not: the backdrop, the root window and the Xfce session integration
+# are what it is for, and a desktop with no icons and no right-click menu is a
+# configuration people actually run.
+#
+# file-icons requires desktop-icons because configure.ac silently forces it off
+# without it: lines 136 to 138 and 146 to 150 of 4.20.3's configure.ac both
+# clear enable_file_icons when desktop icons are disabled. The annotation makes
+# paludis refuse the combination rather than build nothing and report success.
+#
+# WARNING for anyone configuring this package: these four now default off, as
+# every Exherbo option does. Without them you get a backdrop and nothing else.
 MYOPTIONS="
     debug
+    desktop-icons [[ description = [ Icons on the desktop, the backdrop aside ] ]]
+    desktop-menu [[ description = [ The applications menu on desktop right-click ] ]]
+    file-icons [[
+        description = [ Show the contents of the desktop folder as icons ]
+        requires = [ desktop-icons ]
+    ]]
     libnotify [[ description = [ Mount notification support ] ]]
+    thunarx [[ description = [ Thunar extension support, so Thunar plugins reach the desktop icon menus ] ]]
     (
         wayland
         x11
@@ -53,7 +73,6 @@ MYOPTIONS="
 DEPENDENCIES="
     build+run:
         dev-libs/glib:2[>=2.72.0]
-        dev-libs/libyaml[>=0.2.5]
         x11-libs/cairo[>=1.16]
         x11-libs/gtk+:3[>=3.24.0]
         xfce-base/exo[>=0.11.0]
@@ -61,9 +80,10 @@ DEPENDENCIES="
         xfce-base/libxfce4ui[>=4.18.0]
         xfce-base/libxfce4util[>=4.13.0]
         xfce-base/libxfce4windowing[>=4.19.8]
-        xfce-base/Thunar[>=4.17.10]
         xfce-base/xfconf[>=4.19.3]
+        file-icons? ( dev-libs/libyaml[>=0.2.5] )
         libnotify? ( x11-libs/libnotify[>=0.4.0] )
+        thunarx? ( xfce-base/Thunar[>=4.17.10] )
         wayland? ( wayland-libs/gtk-layer-shell[>=0.7.0] )
         x11? (
             x11-libs/libX11[>=1.6.7]
@@ -71,16 +91,13 @@ DEPENDENCIES="
         )
 "
 
-DEFAULT_SRC_CONFIGURE_PARAMS=(
-    --enable-desktop-icons
-    --enable-desktop-menu
-    --enable-file-icons
-    --enable-thunarx
-)
-
 DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
     debug
+    desktop-icons
+    desktop-menu
+    file-icons
     'libnotify notifications'
+    thunarx
     wayland
     x11
 )
