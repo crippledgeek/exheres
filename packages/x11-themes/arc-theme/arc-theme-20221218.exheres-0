@@ -49,8 +49,23 @@ MYOPTIONS="
     plank
     unity
     xfwm [[ description = [ Xfce window manager theme ] ]]
+    gnome-shell-gresource [[
+        description = [ Compile the GNOME Shell theme into a gresource file instead of a directory ]
+        requires = [ gnome-shell ]
+    ]]
+    ( variant-dark variant-darker variant-light variant-lighter ) [[
+        *description = [ Colour variants to build ]
+        number-selected = at-least-one
+    ]]
 "
 
+# cinnamon_version and gnome_shell_version are strings that pin the theme to a
+# specific release of those shells, which is a packaging decision rather than a
+# feature, so they stay unset and upstream picks its own default.
+#
+# The variants were hardcoded to all four until 27 Dec 2026. They are now an
+# at-least-one group, because -Dvariants= with an empty list builds a theme
+# with no colours in it, and Exherbo options default off.
 DEPENDENCIES="
     build:
         dev-lang/sassc
@@ -67,13 +82,20 @@ src_configure() {
 
     [[ ${#themes[@]} -gt 0 ]] || die "at least one component theme option must be enabled"
 
+    local v variants=()
+
+    for v in dark darker light lighter; do
+        option "variant-${v}" && variants+=( "${v}" )
+    done
+
     MESON_SRC_CONFIGURE_PARAMS=(
         -Dthemes="$( IFS=,; echo "${themes[*]}" )"
-        -Dvariants=dark,darker,light,lighter
+        -Dvariants="$( IFS=,; echo "${variants[*]}" )"
     )
 
     MESON_SRC_CONFIGURE_OPTION_SWITCHES=(
         transparency
+        'gnome-shell-gresource gnome_shell_gresource'
     )
 
     meson_src_configure
