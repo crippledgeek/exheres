@@ -1,0 +1,43 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xfce-4-20-meson [ module=apps suffix=tar.xz ]
+
+SUMMARY="Terminal emulator for the Xfce desktop"
+HOMEPAGE="https://docs.xfce.org/apps/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS="
+    X
+    utempter [[ description = [ Record terminal sessions in utmp through libutempter ] ]]
+"
+
+DEPENDENCIES+="
+    build+run:
+        dev-libs/glib:2[>=2.66.0]
+        dev-libs/pcre2[>=10.00]
+        dev-libs/vte:2.91[>=0.51.3]
+        x11-libs/gtk+:3[>=3.24.0][X?]
+        xfce-base/libxfce4ui[>=4.18.0]
+        xfce-base/libxfce4util[>=4.18.0]
+        xfce-base/xfconf[>=4.18.0]
+        X? ( x11-libs/libX11[>=1.6.7] )
+        utempter? ( x11-libs/libutempter )
+"
+
+# gtk-layer-shell is only used on Wayland, and gtk+:3 here is built without
+# the Wayland backend, so both are disabled together. doc builds the manual
+# with the DocBook toolchain, which is not worth a dependency for a terminal.
+# The session-save feature wants libxfce4session-client 4.21.2, which is the
+# development series; with 4.20 installed it is simply not found.
+MESON_SRC_CONFIGURE_PARAMS=(
+    -Dwayland=disabled
+    -Dgtk-layer-shell=disabled
+    -Ddoc=false
+)
+
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    'X x11'
+    'utempter libutempter'
+)

@@ -1,0 +1,53 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xfce-4-20-meson [ module=apps ]
+
+SUMMARY="Notification daemon and panel plugin for the Xfce desktop"
+HOMEPAGE="https://docs.xfce.org/apps/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS="
+    X
+    sound   [[ description = [ Play a sound with a notification through libcanberra ] ]]
+    systemd [[ description = [ Install a systemd user service for the daemon ] ]]
+"
+
+DEPENDENCIES+="
+    build+run:
+        dev-db/sqlite[>=3.34]
+        dev-libs/glib:2[>=2.68.0]
+        x11-libs/gtk+:3[>=3.22.0][X?]
+        x11-libs/libnotify[>=0.7.0]
+        xfce-base/xfce4-panel[>=4.18.0]
+        xfce-base/libxfce4ui[>=4.18.0]
+        xfce-base/libxfce4util[>=4.18.0]
+        xfce-base/xfconf[>=4.18.0]
+        X? ( x11-libs/libX11[>=1.6.7] )
+        sound? ( media-libs/libcanberra[>=0.30] )
+"
+
+# This release ships both autotools and Meson. Meson is upstream's direction,
+# so it is built the same way as the components that ship nothing else.
+#
+# gtk-layer-shell is Wayland only and gtk+:3 here has no Wayland backend.
+# tests is upstream's own suite.
+# The systemd user service directory must be stated. Meson defaults it to
+# ${prefix}/lib/systemd/user, which is a bare /usr/lib path, and on this
+# layout /usr/lib is a symlink into the exhost target tree, so the merge
+# sanity check refuses the image. The value is the one arbor's
+# systemd-service.exlib exports as SYSTEMDUSERUNITDIR; it is written out here
+# rather than required, because that exlib exports phases of its own and this
+# package needs nothing from it but the path.
+MESON_SRC_CONFIGURE_PARAMS=(
+    -Dwayland=disabled
+    -Dtests=false
+    -Dsystemd-user-service-dir=/usr/$(exhost --target)/lib/systemd/user
+)
+
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    'X x11'
+    'sound sound'
+    systemd
+)

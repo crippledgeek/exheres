@@ -1,0 +1,47 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+# Derived from xfce.exlib in the ::xfce repository, which is:
+#     Copyright (c) 2008, 2009 Ingmar Vanhassel <ingmar@exherbo.org>
+#     Copyright 2015 Kylie McClain <somasis@exherbo.org>
+#
+# Where an Xfce release is fetched from, and nothing else.
+#
+# Xfce 4.20 does not have one build system. Six of the components in this
+# repository ship no configure.ac at all and are built with Meson, the rest
+# with autotools, and both arbor/exlibs/meson.exlib and the autotools path
+# export src_prepare, so a single exlib cannot serve both: whichever is
+# required last wins, silently.
+#
+# So the part that is the same either way lives here, on its own, with no
+# phases at all: the archive layout, the homepage, the licence and the two
+# tools every component needs. The build-system exlibs sit on top of it,
+# xfce-4-20 for autotools and xfce-4-20-meson for Meson, and forward the
+# exparams through unchanged.
+#
+# The archive is not uniform either. Components released as tar.xz pass
+# suffix=tar.xz; the default stays tar.bz2 because that is what the older
+# components still ship. The module exparam selects the archive section,
+# which is apps, xfce, panel-plugins or thunar-plugins.
+
+myexparam pn=${PN}
+myexparam pv=${PV}
+myexparam pnv=$(exparam pn)-$(exparam pv)
+myexparam module=xfce
+myexparam suffix=tar.bz2
+
+dl_pn=$(exparam pn)
+dl_pn=${dl_pn,,}
+
+HOMEPAGE="https://www.xfce.org"
+
+REMOTE_IDS="xfce:$(exparam module)/$(exparam pn)"
+
+DOWNLOADS="https://archive.xfce.org/src/$(exparam module)/${dl_pn}/$(ever range 1-2)/$(exparam pnv).$(exparam suffix)"
+
+LICENCES="GPL-2"
+
+DEPENDENCIES+="
+    build:
+        sys-devel/gettext[>=0.19.8]
+        virtual/pkg-config
+"
