@@ -9,8 +9,9 @@ HOMEPAGE="https://docs.xfce.org/apps/${PN}/"
 SLOT="0"
 PLATFORMS="~amd64 ~x86"
 MYOPTIONS="
-    gspell [[ description = [ Spell checking through gspell ] ]]
-    polkit [[ description = [ Open a file as another user through polkit ] ]]
+    gspell           [[ description = [ Spell checking through gspell ] ]]
+    polkit           [[ description = [ Open a file as another user through polkit ] ]]
+    shortcuts-plugin [[ description = [ Built-in editor for keyboard shortcuts ] ]]
 "
 
 DEPENDENCIES+="
@@ -32,11 +33,11 @@ DEPENDENCIES+="
 MESON_SRC_CONFIGURE_PARAMS=(
     -Dgtksourceview4=enabled
     -Dkeyfile-settings=false
-    -Dshortcuts-plugin=enabled
     -Dtest-plugin=disabled
 )
 
 MESON_SRC_CONFIGURE_OPTION_FEATURES=(
     'gspell gspell-plugin'
     polkit
+    'shortcuts-plugin shortcuts-plugin'
 )

@@ -27,7 +27,10 @@ DEPENDENCIES+="
         wnck? ( gnome-desktop/libwnck[>=3.2] )
 "
 
-# skel installs an example configuration into /etc/skel and is off upstream.
+# skel is NOT an /etc/skel configuration, despite the name. meson.build selects
+# task-manager-skel.c as the OS implementation in place of the Linux one, so a
+# build with it enabled reports no processes at all. It exists for porting to a
+# new operating system. Off upstream, and not offered here.
 MESON_SRC_CONFIGURE_PARAMS=(
     -Dskel=false
 )
