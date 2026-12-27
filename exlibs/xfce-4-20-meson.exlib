@@ -1,0 +1,23 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+#
+# Xfce 4.20 components built with Meson.
+#
+# mousepad, ristretto, xfce4-screensaver, xfce4-screenshooter,
+# xfce4-taskmanager and xfce4-terminal ship no configure.ac at all in these
+# releases. xfce4-notifyd and xfce4-whiskermenu-plugin ship Meson alongside
+# their older build system, and are built with Meson here too rather than with
+# a build system upstream is moving off.
+#
+# This adds nothing of its own beyond requiring meson: the archive layout and
+# the shared dependencies come from xfce-source.exlib, exactly as they do for
+# the autotools components.
+
+myexparam pn=${PN}
+myexparam pv=${PV}
+myexparam pnv=$(exparam pn)-$(exparam pv)
+myexparam module=xfce
+myexparam suffix=tar.bz2
+
+require xfce-source [ pn=$(exparam pn) pv=$(exparam pv) pnv=$(exparam pnv) module=$(exparam module) suffix=$(exparam suffix) ]
+require meson
