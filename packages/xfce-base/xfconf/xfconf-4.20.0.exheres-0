@@ -18,6 +18,7 @@ MYOPTIONS="
     debug
     gtk-doc
     gobject-introspection
+    gsettings-backend [[ description = [ A GSettings backend that stores settings in xfconf ] ]]
     vapi [[ requires = [ gobject-introspection ] ]]
     ( linguas: ar ast be bg bn ca cs da de el en_AU en_CA en_GB es et eu fi fr gl he hi hr hu hy_AM
                hye id is it ja kab kk ko lt lv ms nb nl nn oc pa pl pt pt_BR ro ru si sk sl sq sr sv
@@ -44,6 +45,7 @@ DEFAULT_SRC_CONFIGURE_PARAMS=(
 DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
     debug
     "gobject-introspection introspection"
+    "gsettings-backend gsettings_backend"
     gtk-doc
     "vapi vala"
 )
