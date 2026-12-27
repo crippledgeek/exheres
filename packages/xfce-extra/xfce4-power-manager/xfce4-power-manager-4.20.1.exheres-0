@@ -12,13 +12,14 @@ MYOPTIONS="
     X
     panel-plugins [[ description = [ Build the battery and brightness panel plugins ] ]]
     polkit        [[ description = [ Authorise suspend and hibernate through polkit ] ]]
+    wayland       [[ description = [ Wayland backend ] ]]
 "
 
 DEPENDENCIES+="
     build+run:
         dev-libs/glib:2[>=2.72.0]
         sys-apps/upower[>=0.99.10]
-        x11-libs/gtk+:3[>=3.24.0][X?]
+        x11-libs/gtk+:3[>=3.24.0][X?][wayland?]
         x11-libs/libnotify[>=0.7.8]
         xfce-base/libxfce4ui[>=4.18.4]
         xfce-base/libxfce4util[>=4.19.4]
@@ -30,16 +31,24 @@ DEPENDENCIES+="
         )
         panel-plugins? ( xfce-base/xfce4-panel[>=4.14.0] )
         polkit? ( sys-auth/polkit:1[>=0.102] )
+        wayland? (
+            sys-libs/wayland
+            sys-libs/wayland-protocols
+        )
 "
 
-# The Wayland feature needs the gdk-wayland backend, which gtk+:3 here is not
-# built with, so it is left off rather than offered.
-DEFAULT_SRC_CONFIGURE_PARAMS=(
-    --disable-wayland
-)
+# The Wayland path needs wayland-client, wayland-scanner and wayland-protocols,
+# all packaged, plus the gdk-wayland backend through gtk+:3[wayland]. It probes
+# wlr-protocols too but tolerates its absence, so unlike xfce4-screenshooter it
+# is buildable here and is offered.
+#
+# --with-backend selects the compile-time default among linux, freebsd and
+# openbsd. That is a platform fact rather than a user choice, so it is left at
+# configure's own detection and not exposed.
 
 DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
     'X x11'
     'panel-plugins'
     'polkit'
+    'wayland'
 )
