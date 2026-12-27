@@ -21,8 +21,10 @@ PLATFORMS="~amd64 ~x86"
 MYOPTIONS="
     debug
     epoxy
+    glade [[ description = [ Catalog and widget modules for the Glade interface designer ] ]]
     glibtop
     gobject-introspection
+    keyboard-library [[ description = [ Build libxfce4kbd-private, the shared shortcut and keyboard handling library that xfce4-terminal and mousepad link against ] ]]
     gtk-doc
     gudev
     session-management [[ description = [ Session management, through libSM and libICE ] ]]
@@ -48,6 +50,7 @@ DEPENDENCIES="
         epoxy? ( dev-libs/libepoxy[>=1.2] )
         glibtop? ( gnome-desktop/libgtop:2[>=2.24.0] )
         gobject-introspection? ( gnome-desktop/gobject-introspection:1[>=1.72.0] )
+        glade? ( dev-util/glade )
         gudev? ( gnome-desktop/libgudev[>=232] )
         session-management? (
             x11-libs/libICE[>=1.0.10]
@@ -62,13 +65,14 @@ DEPENDENCIES="
 # the x11 feature above.
 DEFAULT_SRC_CONFIGURE_PARAMS=(
     --enable-nls
-    --disable-gladeui2
 )
 DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
     debug
     epoxy
+    'glade gladeui2'
     glibtop
     'gobject-introspection introspection'
+    'keyboard-library keyboard-library'
     gtk-doc
     gudev
     'session-management libsm'

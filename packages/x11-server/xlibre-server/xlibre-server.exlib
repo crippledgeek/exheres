@@ -26,13 +26,62 @@ MYOPTIONS="
     doc
     suid-wrapper [[ description = [ Install an Xorg wrapper which drops suid capabilities in case they're not required ] requires = [ systemd ] ]]
     systemd      [[ description = [ Use systemd-logind managed fds for input devices and drm nodes ] ]]
-    xephyr       [[ description = [ An X Server which targets a window on a host X Server as its framebuffer ] ]]
+
+    acpi            [[ description = [ Linux ACPI support, for lid and power events ] ]]
+    apm             [[ description = [ Linux APM power management, superseded by ACPI on anything modern ] ]]
+    agp             [[ description = [ AGP GART support ] ]]
+    dga             [[ description = [ XFree86-DGA extension, direct framebuffer access for full-screen clients ] ]]
+    dpms            [[ description = [ Display Power Management Signalling, screen blanking and power down ] ]]
+    dri1            [[ description = [ Direct Rendering Infrastructure version 1 ] ]]
+    dri2            [[ description = [ Direct Rendering Infrastructure version 2 ] ]]
+    dri3            [[ description = [ Direct Rendering Infrastructure version 3 ] ]]
+    drm             [[ description = [ Kernel mode setting through libdrm ] ]]
+    glamor          [[ description = [ GL-based 2D acceleration, also required by the in-tree modesetting driver ] ]]
+    glx             [[ description = [ GLX extension, OpenGL rendering in X ] ]]
+    glx-dri         [[ description = [ Direct rendering support in GLX ] requires = [ glx ] ]]
+    hal             [[ description = [ Input device hotplug through HAL, obsolete, superseded by udev ] ]]
+    input-thread    [[ description = [ Handle input in a separate thread, reduces pointer latency ] ]]
+    inputtest       [[ description = [ Build the xf86-input-inputtest driver, used by the test suite ] ]]
+    ipv6            [[ description = [ Accept connections over IPv6 ] ]]
+    listen-local    [[ description = [ Listen on the local transport ] ]]
+    listen-tcp      [[ description = [ Listen on TCP, off by default since the local socket is the usual path ] ]]
+    listen-unix     [[ description = [ Listen on a Unix domain socket ] ]]
+    mitshm          [[ description = [ MIT-SHM extension, shared memory image transport ] ]]
+    namespace       [[ description = [ Xnamespace extension, client isolation ] ]]
+    pciaccess       [[ description = [ PCI device enumeration through libpciaccess ] ]]
+    screensaver     [[ description = [ MIT-SCREEN-SAVER extension ] ]]
+    selinux         [[ description = [ SELinux policy enforcement through the XSELinux extension ] ]]
+    systemd-notify  [[ description = [ Notify systemd when the server is ready ] requires = [ systemd ] ]]
+    udev            [[ description = [ Input device hotplug through udev ] ]]
+    udev-kms        [[ description = [ Detect and hotplug GPUs through udev ] requires = [ udev ] ]]
+    unwind          [[ description = [ Readable backtraces in the log through libunwind ] ]]
+    vgahw           [[ description = [ VGA hardware access layer, needed by some legacy drivers ] ]]
+    xcsecurity      [[ description = [ SECURITY extension, trusted and untrusted client distinction ] ]]
+    xdm-auth-1      [[ description = [ XDM-AUTHORIZATION-1 authentication ] ]]
+    xdmcp           [[ description = [ X Display Manager Control Protocol ] ]]
+    xf86bigfont     [[ description = [ XF86BigFont extension, shared memory font transport ] ]]
+    xinerama        [[ description = [ Xinerama extension, multiple outputs as one logical screen ] ]]
+    xres            [[ description = [ X-Resource extension, per-client resource accounting ] ]]
+    xv              [[ description = [ XVideo extension, hardware video overlay ] ]]
+    xvmc            [[ description = [ XvMC extension, hardware motion compensation ] requires = [ xv ] ]]
+
+    xephyr          [[ description = [ An X server which targets a window on a host X server as its framebuffer ] ]]
+    xfbdev          [[ description = [ A kdrive X server which draws into a Linux framebuffer device ] ]]
+    xnest           [[ description = [ An X server which runs as a client of another X server ] ]]
+    xvfb            [[ description = [ A virtual X server which draws into memory, used for headless testing ] ]]
+
+    legacy-nvidia-340x    [[ description = [ Extra entrypoints for the NVIDIA 340x proprietary driver ] ]]
+    legacy-nvidia-padding [[ description = [ Expert only: pad ScreenRec to match an older ABI for legacy NVIDIA drivers ] ]]
 
     ( providers: libressl openssl ) [[ number-selected = exactly-one ]]
     ( providers: eudev systemd ) [[ number-selected = exactly-one ]]
     ( providers: elogind systemd-logind ) [[
         *description = [ Logind support ]
         number-selected = at-most-one
+    ]]
+    ( int10: stub x86emu vm86 ) [[
+        *description = [ Backend for the Xorg int10 BIOS call interface ]
+        number-selected = exactly-one
     ]]
 "
 
@@ -60,6 +109,7 @@ DEPENDENCIES="
             x11-doc/xorg-sgml-doctools
         )
         xephyr? ( x11-libs/libXv[>=1.0.5] )
+        xfbdev? ( x11-libs/libXv[>=1.0.5] [[ note = [ kdrive servers share the Xv path ] ]] )
     build+run:
         !x11-server/xorg-server [[
             description = [ Both install the X server binary, its modules and xorg-server.pc ]
@@ -81,6 +131,11 @@ DEPENDENCIES="
         x11-libs/libxkbfile
         x11-libs/libxshmfence[>=1.1]
         x11-libs/pixman:1[>=0.27.2]
+        selinux? (
+            app-admin/audit [[ note = [ meson.build: dependency('audit') beside libselinux ] ]]
+            security/libselinux
+        )
+        unwind? ( dev-libs/libunwind )
         providers:elogind? (
             sys-apps/dbus[>=1.0] [[ note = [ meson.build: dbus_required when systemd_logind is true ] ]]
             sys-auth/elogind
@@ -138,52 +193,89 @@ xlibre-server_src_prepare() {
 
 xlibre-server_src_configure() {
     local myconf=(
-        -Dagp=true
-        -Ddga=true
-        -Ddocs-pdf=false
-        -Ddri1=true
-        -Ddri2=true
-        -Ddri3=true
-        -Ddrm=true
-        -Ddtrace=false
-        -Dfallback_input_driver=libinput
-        -Dfontrootdir=/usr/share/fonts/X11
-        -Dglamor=true
-        -Dglx=true
-        -Dglx_dri=true
-        -Dhal=false
-        -Dinput_thread=true
-        -Dlibunwind=false
-        -Dlisten_local=true
-        -Dlisten_tcp=false
-        -Dlisten_unix=true
-        -Dmitshm=true
-        -Dpciaccess=true
-        -Dsha1=libcrypto
-        -Dudev=true
-        -Dudev_kms=true
-        -Dxdmcp=true
-        -Dxf86-input-inputtest=true
-        -Dxinerama=true
-        -Dxkb_output_dir=/var/lib/xkb
-        -Dxnest=false
+        # Not options. xorg is the server this package exists to build; xquartz
+        # and xwin target macOS and Windows; the Apple bundle, Sparkle and
+        # xpbproxy settings below them in meson_options.txt are macOS packaging
+        # strings with nothing to select on Linux.
         -Dxorg=true
         -Dxquartz=false
-        -Dxres=true
-        -Dxselinux=false
-        -Dxv=true
-        -Dxvfb=true
         -Dxwin=false
+
+        # Paths and defaults are packaging decisions rather than user choices,
+        # so they stay fixed here instead of becoming options.
+        -Dfallback_input_driver=libinput
+        -Dfontrootdir=/usr/share/fonts/X11
+        -Dxkb_output_dir=/var/lib/xkb
+        -Ddocs-pdf=false
+        -Dsha1=libcrypto
+
+        # Pinned off because Exherbo packages no provider for them, so an
+        # option here would offer something that cannot be built: libseat for
+        # seatd_libseat, tslib for kdrive_tslib, and a dtrace toolchain for
+        # the static probes. seatd_libseat additionally conflicts with
+        # systemd_logind, which meson.build errors out on.
+        -Dseatd_libseat=false
+        -Dkdrive_tslib=false
+        -Ddtrace=false
+
+        # The kdrive input backends exist only to serve Xephyr and Xfbdev and
+        # have no separate cost when neither is built.
+        -Dkdrive_kbd=true
+        -Dkdrive_mouse=true
+        -Dkdrive_evdev=true
+
+        # The test suite is restricted, see RESTRICT above.
+        -Dtests=false
+
+        $(meson_switch acpi linux_acpi)
+        $(meson_switch agp)
+        $(meson_switch apm linux_apm)
+        $(meson_switch dga)
         $(meson_switch doc docs)
         $(meson_switch doc devel-docs)
+        $(meson_switch dpms)
+        $(meson_switch dri1)
+        $(meson_switch dri2)
+        $(meson_switch dri3)
+        $(meson_switch drm)
+        $(meson_switch glamor)
+        $(meson_switch glx)
+        $(meson_switch glx-dri glx_dri)
+        $(meson_switch hal)
+        $(meson_switch input-thread input_thread)
+        $(meson_switch inputtest xf86-input-inputtest)
+        $(meson_switch ipv6)
+        $(meson_switch legacy-nvidia-340x legacy_nvidia_340x)
+        $(meson_switch legacy-nvidia-padding legacy_nvidia_padding)
+        $(meson_switch listen-local listen_local)
+        $(meson_switch listen-tcp listen_tcp)
+        $(meson_switch listen-unix listen_unix)
+        $(meson_switch mitshm)
+        $(meson_switch namespace)
+        $(meson_switch pciaccess)
+        $(meson_switch screensaver)
+        $(meson_switch selinux xselinux)
         $(meson_switch suid-wrapper suid_wrapper)
-
-        # seatd_libseat defaults to auto and is then autodetected from
-        # libseat being installed. meson.build errors out if it ends up true
-        # at the same time as systemd_logind, so it is pinned rather than left
-        # to whatever happens to be on the build host.
-        -Dseatd_libseat=false
+        $(meson_switch systemd-notify systemd_notify)
+        $(meson_switch udev)
+        $(meson_switch udev-kms udev_kms)
+        $(meson_switch unwind libunwind)
+        $(meson_switch vgahw)
+        $(meson_switch xcsecurity)
+        $(meson_switch xdm-auth-1 xdm-auth-1)
+        $(meson_switch xdmcp)
         $(meson_switch xephyr)
+        $(meson_switch xf86bigfont)
+        $(meson_switch xfbdev)
+        $(meson_switch xinerama)
+        $(meson_switch xnest)
+        $(meson_switch xres)
+        $(meson_switch xv)
+        $(meson_switch xvfb)
+        $(meson_switch xvmc)
+
+        -Dint10=$(option int10)
+
         $(if option providers:elogind || option providers:systemd-logind; then
               echo -Dsystemd_logind=true
           else
