@@ -1,0 +1,42 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xfce-4-20-meson [ module=apps suffix=tar.xz ]
+
+SUMMARY="Simple text editor for the Xfce desktop"
+HOMEPAGE="https://docs.xfce.org/apps/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS="
+    gspell [[ description = [ Spell checking through gspell ] ]]
+    polkit [[ description = [ Open a file as another user through polkit ] ]]
+"
+
+DEPENDENCIES+="
+    build+run:
+        dev-libs/glib:2[>=2.66.0]
+        gnome-desktop/gtksourceview:4.0[>=4.0.0]
+        x11-libs/gtk+:3[>=3.24.0]
+        xfce-base/libxfce4ui[>=4.18.0]
+        gspell? ( gnome-desktop/gspell[>=1.6.0] )
+        polkit? ( sys-auth/polkit:1[>=0.102] )
+"
+
+# gtksourceview4 is forced on rather than left at auto: the fallback is
+# gtksourceview 3, which upstream keeps only for old distributions, and a
+# dependency that silently changes slot by what happens to be installed is
+# worse than one that is stated. keyfile-settings is the alternative to a
+# GSettings backend and is off upstream. test-plugin is for upstream's own
+# test suite.
+MESON_SRC_CONFIGURE_PARAMS=(
+    -Dgtksourceview4=enabled
+    -Dkeyfile-settings=false
+    -Dshortcuts-plugin=enabled
+    -Dtest-plugin=disabled
+)
+
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    'gspell gspell-plugin'
+    polkit
+)
