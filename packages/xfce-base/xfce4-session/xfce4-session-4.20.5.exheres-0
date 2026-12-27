@@ -23,6 +23,7 @@ PLATFORMS="~amd64 ~x86"
 MYOPTIONS="
     debug
     gtk-layer-shell [[ requires = [ wayland ] ]]
+    legacy-sm [[ description = [ The legacy XSMP session management protocol, for clients that predate D-Bus ] ]]
     polkit
     (
         wayland
@@ -60,6 +61,7 @@ DEFAULT_SRC_CONFIGURE_PARAMS=(
 )
 DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
     debug
+    legacy-sm
     'gtk-layer-shell gtk-layer-shell'
     polkit
     wayland
