@@ -13,6 +13,12 @@
 # nothing else needs changing.
 #
 # REMOVE THIS PACKAGE once ::desktop carries the fix.
+#
+# The options audit deliberately skips this file. upower upstream also offers
+# man and polkit, both pinned on here, and several path and test settings. They
+# stay exactly as ::desktop has them: the whole value of this package is being
+# byte-identical to the copy it shadows apart from the suffix, so any divergence
+# makes the eventual removal a merge rather than a deletion.
 # Copyright 2010 Saleem Abdulrasool <compnerd@compnerd.org>
 # Distributed under the terms of the GNU General Public License v2
 

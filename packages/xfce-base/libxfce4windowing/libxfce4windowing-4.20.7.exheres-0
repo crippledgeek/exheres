@@ -49,7 +49,16 @@ DEPENDENCIES="
 "
 
 # xdt-gen-visibility ships in the tarball and configure finds it in $PWD, so
-# xfce4-dev-tools is not a build dependency here.
+# xfce4-dev-tools is not a build dependency here. --enable-visibility is left
+# at its own default for the same reason: it is compiler symbol-visibility
+# tuning rather than a feature, and the tooling it needs is already present.
+#
+# --disable-tests is upstream's own test suite, not a feature.
+#
+# This release ships both autotools and Meson and is built with autotools. The
+# Meson build offers a vala option; configure.ac does not, it has no
+# VAPIGEN_CHECK, unlike libxfce4util which does. So there is no vapi option
+# here: it would be an option for a build system this package does not use.
 
 DEFAULT_SRC_CONFIGURE_PARAMS=(
     --enable-nls

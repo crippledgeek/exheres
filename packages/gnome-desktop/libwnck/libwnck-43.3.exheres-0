@@ -52,6 +52,10 @@ DEPENDENCIES="
         startup-notification? ( x11-libs/startup-notification[>=0.4] )
 "
 
+# deprecation_flags adds -DG*_DISABLE_DEPRECATED to the compiler flags so that
+# uses of deprecated GLib and GTK API fail the build. That is a setting for
+# upstream's own development, not a feature of the installed library, so it is
+# pinned off rather than offered.
 MESON_SRC_CONFIGURE_PARAMS=(
     -Ddeprecation_flags=false
 )

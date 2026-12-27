@@ -63,6 +63,15 @@ DEPENDENCIES="
 # --enable-keyboard-library is the default and stays on: xfwm4 and
 # xfce4-settings both need that library. --with-x is gone in 4.20, replaced by
 # the x11 feature above.
+#
+# Five more configure switches exist upstream and are deliberately not offered.
+# --with-vendor-info and --with-manual-website are branding strings, the
+# distributor name shown in the About dialog and the base URL the help buttons
+# open; both are packaging decisions rather than user choices.
+# --with-gladeui2-catalogdir, --with-gladeui2-moduledir and
+# --with-gladeui2-pixmapdir are install paths, already correct by default under
+# the glade option. --enable-visibility is compiler symbol-visibility tuning,
+# and --enable-tests is upstream's own suite.
 DEFAULT_SRC_CONFIGURE_PARAMS=(
     --enable-nls
 )

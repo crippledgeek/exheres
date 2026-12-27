@@ -35,6 +35,8 @@ DEPENDENCIES="
         gobject-introspection? ( gnome-desktop/gobject-introspection:1[>=1.72.0] )
 "
 
+# --enable-visibility is compiler symbol-visibility tuning rather than a
+# feature, so it is left at its own default rather than offered.
 DEFAULT_SRC_CONFIGURE_PARAMS=(
     --enable-nls
 )
