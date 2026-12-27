@@ -43,6 +43,12 @@ MYOPTIONS="
 DEPENDENCIES="
     build:
         dev-lang/go[>=1.26.0]
+        dev-lang/shader-slang [[
+            description = [ 0.51.1 ships its shaders as .slang sources and
+                            regenerates them during install with slangc; there
+                            is no pre-generated copy in the release tarball and
+                            no option to skip generation without one ]
+        ]]
         fonts/nerd-fonts-symbols-only [[
             description = [ setup.py resolves SymbolsNFM with fc-list and copies it
                             into the package; there is no fallback on Linux ]
