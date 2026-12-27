@@ -43,6 +43,7 @@ MYOPTIONS="
     libnotify [[ description = [ Notifications on settings changes ] ]]
     sound-settings [[ description = [ Sound XSETTINGS in the GUI, through libcanberra ] ]]
     upower
+    xrandr [[ description = [ Display settings through the XRandR extension ] ]]
     (
         wayland
         x11
@@ -59,7 +60,6 @@ DEPENDENCIES="
         dev-libs/glib:2[>=2.72.0]
         sys-apps/pnp-data
         x11-libs/gtk+:3[>=3.24.0]
-        x11-libs/libXrandr[>=1.5.0]
         xfce-base/exo[>=4.18.0]
         xfce-base/garcon[>=4.18.0]
         xfce-base/libxfce4ui[>=4.19.5]
@@ -74,6 +74,7 @@ DEPENDENCIES="
         sound-settings? ( media-libs/libcanberra )
         upower? ( sys-apps/upower[>=0.99.10] )
         wayland? ( sys-libs/wayland[>=1.20] )
+        xrandr? ( x11-libs/libXrandr[>=1.5.0] )
         x11? (
             media-libs/fontconfig[>=2.6.0]
             x11-libs/libX11[>=1.6.7]
@@ -87,8 +88,16 @@ DEPENDENCIES="
         cursor-themes? ( x11-data/xcursor-themes )
 "
 
+# --with-pnp-ids-path is a path, so it stays fixed. Everything configure.ac
+# offers is otherwise exposed.
+#
+# TRAP worth knowing, from configure.ac line 191: upower-glib is silently
+# disabled when XRANDR is not found and wayland is off, because the display
+# settings dialog is the only consumer of it. So turning xrandr off on an X11
+# build takes the upower option down with it and the build still succeeds.
+# paludis cannot express "requires xrandr or wayland" as an annotation, so it
+# is documented here and in the local configuration rather than enforced.
 DEFAULT_SRC_CONFIGURE_PARAMS=(
-    --enable-xrandr
     --with-pnp-ids-path=/usr/share/misc/pnp.ids
 )
 
@@ -104,4 +113,5 @@ DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
     'upower upower-glib'
     wayland
     x11
+    xrandr
 )
