@@ -1,0 +1,55 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xfce-4-20-meson [ module=apps suffix=tar.xz ]
+
+SUMMARY="Screen saver and locker for the Xfce desktop"
+HOMEPAGE="https://docs.xfce.org/apps/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS="
+    X
+    kbd-layout-indicator [[ description = [ Show a keyboard layout indicator on the lock screen through libxklavier ] ]]
+"
+
+DEPENDENCIES+="
+    build+run:
+        dev-libs/dbus-glib:1[>=0.30]
+        dev-libs/glib:2[>=2.66.0]
+        sys-apps/dbus[>=1.9.2]
+        sys-libs/pam
+        x11-libs/gtk+:3[>=3.24.0][X?]
+        xfce-base/garcon[>=4.18.0]
+        xfce-base/libxfce4ui[>=4.18.4]
+        xfce-base/libxfce4util[>=4.18.0]
+        xfce-base/xfconf[>=4.18.0]
+        X? (
+            x11-libs/libX11[>=1.6.7]
+            x11-libs/libXext[>=1.0.0]
+            x11-libs/libXScrnSaver[>=1.2.3]
+        )
+        kbd-layout-indicator? ( x11-libs/libxklavier[>=5.2] )
+"
+
+# The Wayland path needs libwlembed, which is not packaged for Exherbo at all,
+# so it cannot be offered as an option yet.
+#
+# Authentication goes through PAM, which is what this system uses; the shadow
+# path is the alternative for systems without it and would pull in libcrypt
+# for nothing. docs builds the manual with the DocBook toolchain.
+MESON_SRC_CONFIGURE_PARAMS=(
+    -Dauthentication-scheme=pam
+    -Dsession-manager=systemd
+    -Dshadow=false
+    -Dwayland=disabled
+    -Ddocs=disabled
+)
+
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    'X x11'
+)
+
+MESON_SRC_CONFIGURE_OPTION_SWITCHES=(
+    'kbd-layout-indicator kbd-layout-indicator'
+)
