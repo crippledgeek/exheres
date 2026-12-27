@@ -4,6 +4,7 @@
 #     Copyright 2008, 2009 Ingmar Vanhassel <ingmar@exherbo.org>
 
 require xfce-4-20
+require vala [ vala_dep=true with_opt=true ]
 
 SUMMARY="Xfce panel"
 HOMEPAGE="https://docs.xfce.org/xfce/${PN}/"
@@ -15,10 +16,19 @@ PLATFORMS="~amd64 ~x86"
 # plugins onto libxfce4windowing, so libwnck is now needed only for X11.
 # gtk-layer-shell positions the panel on a Wayland compositor and is useless
 # without the wayland backend.
+# visibility and the linker-opts feature are build tuning rather than
+# features, and helper-path-prefix is a path, so those stay fixed. Everything
+# else configure.ac offers is exposed.
 MYOPTIONS="
     debug
     dbusmenu [[ description = [ StatusNotifier and application indicator support in the systray ] ]]
+    gobject-introspection
+    gtk-doc
     gtk-layer-shell [[ requires = [ wayland ] ]]
+    vapi [[
+        requires = [ gobject-introspection ]
+        description = [ Vala bindings; upstream asserts introspection is on when these are built ]
+    ]]
     (
         wayland
         x11
@@ -55,6 +65,9 @@ DEFAULT_SRC_CONFIGURE_PARAMS=(
 DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
     debug
     dbusmenu
+    "gobject-introspection introspection"
+    gtk-doc
+    "vapi vala"
     'gtk-layer-shell gtk-layer-shell'
     wayland
     x11
