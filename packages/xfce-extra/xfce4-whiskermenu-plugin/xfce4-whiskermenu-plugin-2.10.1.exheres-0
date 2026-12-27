@@ -10,6 +10,7 @@ SLOT="0"
 PLATFORMS="~amd64 ~x86"
 MYOPTIONS="
     accountsservice [[ description = [ Show the user's name and picture from accountsservice ] ]]
+    gtk-layer-shell [[ description = [ Position the menu as a Wayland layer surface ] ]]
 "
 
 DEPENDENCIES+="
@@ -23,6 +24,10 @@ DEPENDENCIES+="
         xfce-base/libxfce4util[>=4.16.0]
         xfce-base/xfconf[>=4.16.0]
         accountsservice? ( sys-apps/accountsservice[>=0.6.45] )
+        gtk-layer-shell? (
+            wayland-libs/gtk-layer-shell[>=0.7.0]
+            x11-libs/gtk+:3[wayland]
+        )
 "
 
 # This is Graeme Gott's project rather than part of an Xfce release, but the
@@ -30,11 +35,15 @@ DEPENDENCIES+="
 # applies. It ships CMake as well as Meson; Meson is used here for the same
 # reason as everywhere else in this repository.
 #
-# gtk-layer-shell is Wayland only and gtk+:3 here has no Wayland backend.
-MESON_SRC_CONFIGURE_PARAMS=(
-    -Dgtk-layer-shell=disabled
-)
-
+# Upstream's Meson build offers exactly two options and both are now exposed.
+#
+# gtk-layer-shell was hardcoded off because gtk+:3 on this machine has no
+# Wayland backend. That is a fact about this machine rather than about the
+# package, and gtk-layer-shell is packaged, so it becomes an option. The
+# requirement travels through the dependency: selecting it pulls
+# x11-libs/gtk+:3[wayland], so paludis refuses the combination rather than
+# building a layer-shell plugin against a GTK that cannot use it.
 MESON_SRC_CONFIGURE_OPTION_FEATURES=(
     accountsservice
+    gtk-layer-shell
 )
