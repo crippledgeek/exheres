@@ -35,12 +35,16 @@ DEPENDENCIES="
         xfce-base/libxfce4util[>=4.17.2]
 "
 
-# gio-unix is an optional package upstream and auto-detected. It is forced on
-# rather than left to detection, so the build does not change shape depending
-# on what happens to be installed; glib:2 provides it on this platform anyway.
+# gio-unix is an optional package upstream and auto-detected. It is exposed as
+# an option below, so the build does not change shape depending on what happens
+# to be installed; glib:2 provides it on this platform anyway.
+#
+# The hardcoded --enable-gio-unix that used to sit here was dead weight:
+# default_src_configure expands DEFAULT_SRC_CONFIGURE_PARAMS before the
+# option-derived flags, so the option already decided it. Worse, the comment
+# said the feature was forced on while the option beside it said otherwise.
 DEFAULT_SRC_CONFIGURE_PARAMS=(
     --enable-nls
-    --enable-gio-unix
 )
 DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
     debug
