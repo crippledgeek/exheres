@@ -13,7 +13,9 @@ HOMEPAGE+=" https://www.freedesktop.org/wiki/Software/${PN}"
 LICENCES="MIT"
 SLOT="0"
 MYOPTIONS="
+    debug-gui [[ description = [ Build the debug-gui subcommand of the libinput tool ] ]]
     doc
+    lua-plugins [[ description = [ Support for Lua plugins ] ]]
     wacom [[ description = [ Use libwacom for tablet identification ] ]]
     zsh-completion
     ( providers: eudev systemd ) [[ number-selected = exactly-one ]]
@@ -34,6 +36,12 @@ DEPENDENCIES="
     build+run:
         x11-libs/libevdev[>=1.10.0]
         x11-libs/mtdev[>=1.1.0]
+        debug-gui? (
+            dev-libs/glib:2
+            x11-libs/cairo
+            x11-libs/gtk+:3[>=3.20]
+        )
+        lua-plugins? ( dev-lang/lua:=[>=5.4] )
         providers:eudev? ( sys-apps/eudev )
         providers:systemd? ( sys-apps/systemd[>=221] )
         wacom? ( x11-libs/libwacom[>=0.27] )
@@ -42,21 +50,41 @@ DEPENDENCIES="
         dev-util/valgrind
 "
 
+# debug-gui and lua-plugins were both pinned BELOW upstream's own defaults,
+# true and auto respectively, with no reason recorded. Both are real features
+# with packaged providers, so both are options now. Exherbo options default
+# off, which is what this package was already built with, so nothing changes
+# on an existing install.
+#
+# The rest stay fixed, and here is why each one does:
+#   autoload-plugins          upstream default; loads plugins from the default
+#                             paths even when the caller did not ask, which is
+#                             a policy decision for the caller, not the library
+#   coverity                  build fixes for a static analyser
+#   install-tests             upstream default; installs the test command
+#   internal-event-debugging  upstream says explicitly that it must never be
+#                             enabled in a release build
+#   mtdev                     upstream default, and mtdev is a hard dependency
+#                             here anyway, so there is nothing to choose
+#   udev-dir, epoll-dir       install paths; the second is for non-Linux
 MESON_SRC_CONFIGURE_PARAMS=(
     -Dautoload-plugins=false
     -Dcoverity=false
-    -Ddebug-gui=false
     -Dinstall-tests=false
     -Dinternal-event-debugging=false
-    -Dlua-plugins=disabled
     -Dmtdev=true
     -Dudev-dir=${UDEVDIR}
 )
 
 MESON_SRC_CONFIGURE_OPTION_SWITCHES=(
+    'debug-gui debug-gui'
     'doc documentation'
     'wacom libwacom'
     'zsh-completion zshcompletiondir /usr/share/zsh/site-functions no'
+)
+
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    'lua-plugins lua-plugins'
 )
 
 MESON_SRC_CONFIGURE_TESTS=(
