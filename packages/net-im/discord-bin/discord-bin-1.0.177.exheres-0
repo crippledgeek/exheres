@@ -12,7 +12,7 @@ DESCRIPTION="
 Upstream distributes only a launcher that downloads the application at first
 run and keeps updating it outside the package manager. This package instead
 fetches the same archives that launcher would, pins them at ${PV}, and bundles
-the nine Node modules into resources/bootstrap so they are not downloaded on
+the Node modules into resources/bootstrap so they are not downloaded on
 first run. The host update check is disabled on launch. Security fixes for the
 bundled Chromium and ffmpeg reach this system only when this package is bumped.
 "
@@ -98,6 +98,11 @@ DEPENDENCIES="
         wayland? ( sys-libs/wayland )
         providers:eudev? ( sys-apps/eudev )
         providers:systemd? ( sys-apps/systemd )
+    suggestion:
+        fonts/noto-emoji [[
+            description = [ Without a colour emoji font Discord renders every emoji
+                            as an empty box ]
+        ]]
 "
 
 WORK="${WORKBASE}"/Discord
@@ -113,10 +118,13 @@ pkg_setup() {
 discord_repackage_module() {
     local m=${1}
 
-    # Each module gets its own empty directory: extracting into WORKBASE would
-    # unpack over the already-assembled application tree.
+    # Each module is unpacked in isolation, so one archive cannot write over
+    # another and a stray top-level entry cannot reach the application tree.
+    # Removed first: a scratch directory left by an interrupted build would
+    # otherwise be zipped into this module.
     local scratch="${TEMP}"/module-${m}
-    edo mkdir -p "${scratch}"
+    edo rm -rf "${scratch}"
+    edo mkdir "${scratch}"
 
     edo brotli -d "${FETCHEDDIR}"/${PNV}-${m}.distro -o "${TEMP}"/${m}.tar
     edo tar xf "${TEMP}"/${m}.tar -C "${scratch}" --no-same-owner --no-same-permissions
@@ -124,9 +132,12 @@ discord_repackage_module() {
 
     [[ -d ${scratch}/files ]] || die "${m} archive does not contain files/"
 
-    # -y stores symlinks as symlinks; without it zip embeds the target's contents.
+    # No -y, which matches Gentoo's recipe. Exactly one archive carries a
+    # symlink, discord_voice, and it is an npm .bin shim for a grpc code
+    # generator the application does not invoke; storing it as a link rather
+    # than its contents would rely on the first-run extractor recreating it.
     edo pushd "${scratch}"/files
-    edo zip -ryq "${scratch}"/${m}.zip .
+    edo zip -rq "${scratch}"/${m}.zip .
     edo popd
 
     edo mv "${scratch}"/${m}.zip "${WORK}"/resources/bootstrap/
@@ -137,7 +148,7 @@ src_unpack() {
     # Upstream ships an auto-updater rather than the application, so fetch the
     # same archives it would and assemble them here instead.
     edo brotli -d "${FETCHEDDIR}"/${PNV}.distro -o "${TEMP}"/${PNV}.tar
-    edo tar xf "${TEMP}"/${PNV}.tar -C "${WORKBASE}"
+    edo tar xf "${TEMP}"/${PNV}.tar -C "${WORKBASE}" --no-same-owner --no-same-permissions
     edo rm "${TEMP}"/${PNV}.tar
     edo mv "${WORKBASE}"/files "${WORK}"
 
@@ -150,11 +161,14 @@ src_unpack() {
     # version zero, which is what makes the application fetch them. If the two
     # ever disagree the application fetches the difference at runtime, which is
     # the one thing this package exists to prevent, so fail the build instead.
+    # Compares the version values too, not just the names: a module listed at
+    # version zero is exactly what makes the application fetch it.
     local declared bundled
-    declared=$(grep -oE '"discord_[a-z_]+"' "${FILES}"/manifest.json | tr -d '"' | sort)
-    bundled=$(printf '%s\n' "${DISCORD_MODULES[@]}" | sort)
+    declared=$(grep -oE '"discord_[a-z0-9_]+"[[:space:]]*:[[:space:]]*[0-9]+' \
+        "${FILES}"/manifest.json | tr -d '" ' | tr ':' ' ' | sort)
+    bundled=$(printf '%s 1\n' "${DISCORD_MODULES[@]}" | sort)
     [[ ${declared} == "${bundled}" ]] \
-        || die "files/manifest.json and DISCORD_MODULES declare different modules"
+        || die "files/manifest.json does not declare the ${#DISCORD_MODULES[@]} bundled modules at version 1"
 
     edo cp "${FILES}"/manifest.json "${WORK}"/resources/bootstrap/manifest.json
 }
@@ -181,8 +195,13 @@ src_install() {
     # Exherbo uses the kernel user-namespace sandbox; where that is unavailable
     # Chromium aborts rather than running unsandboxed, so this fails closed.
     doexe "${WORK}"/chrome-sandbox
-    # Absent from some upstream releases.
-    [[ -x ${WORK}/chrome_crashpad_handler ]] && doexe "${WORK}"/chrome_crashpad_handler
+    # Absent from some upstream releases. Tested for presence, not for the
+    # executable bit, which doexe sets itself.
+    if [[ -e ${WORK}/chrome_crashpad_handler ]] ; then
+        doexe "${WORK}"/chrome_crashpad_handler
+    else
+        elog "chrome_crashpad_handler is absent from this release; Discord runs without a crash handler"
+    fi
     doexe "${WORK}"/libEGL.so
     doexe "${WORK}"/libffmpeg.so
     doexe "${WORK}"/libGLESv2.so

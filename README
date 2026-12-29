@@ -123,7 +123,7 @@ net-im/discord-bin-1.0.177
 	and tarball contain a launcher that downloads it into the user's home
 	on first run and keeps updating it outside the package manager. This
 	package fetches the same archives that launcher would, pins them at
-	the package version, and bundles the nine Node modules into
+	the package version, and bundles the Node modules into
 	resources/bootstrap so they are not downloaded on first run. A script
 	from Flathub, pinned to a commit, disables the host update check on
 	launch.
@@ -141,15 +141,33 @@ net-im/discord-bin-1.0.177
 	Chromium aborts rather than running unsandboxed, so it fails closed.
 	--no-sandbox is not the fix for that abort.
 
-	Five departures from Gentoo's net-im/discord, which the exheres is
-	based on. chrome-sandbox is not setuid. The seccomp switch is
-	inverted to disable_seccomp, because exheres options default off and
-	Gentoo's +seccomp would otherwise mean the sandbox is disabled unless
-	asked for. libvulkan.so.1 and vk_swiftshader_icd.json are installed,
-	which Gentoo omits and ::desktop's Chrome installs. The crash handler
-	is installed with doexe rather than doins. Wayland sits behind its own
-	option, because libwayland is not a NEEDED entry on the binary and is
-	used only by the Ozone backend.
+	Departures from Gentoo's net-im/discord, which the exheres is based
+	on. chrome-sandbox is not setuid, where Gentoo sets it 4755. The
+	seccomp switch is inverted to disable_seccomp, because exheres
+	options default off and Gentoo's +seccomp would otherwise mean the
+	sandbox is disabled unless asked for. libvulkan.so.1 and
+	vk_swiftshader_icd.json are installed, which Gentoo omits and
+	::desktop's Chrome installs. The crash handler is installed with
+	doexe rather than doins. sys-libs/wayland is gated behind the wayland
+	option, where Gentoo depends on it unconditionally; libwayland is not
+	a NEEDED entry on the binary and is used only by the Ozone backend. A
+	providers: group selects eudev or systemd, where Gentoo declares no
+	udev dependency at all. The desktop entry adds a MimeType line for
+	the discord:// scheme, a Comment and a GenericName. Gentoo's
+	pkg_postinst advice is not carried over; different advice replaces it,
+	covering the sandbox and the pin, and the emoji font Gentoo
+	recommends is a suggestion: dependency here instead.
+
+	Three of Gentoo's steps are dropped with no replacement.
+	chromium_remove_language_paks trims the locale files to the user's
+	L10N; all of them are installed here, about 55 files, and no linguas
+	option is offered. python_fix_shebang is dropped, so the update
+	disabler runs whatever python3 resolves to in PATH rather than the
+	slot the dependency matched. CONFIG_CHECK="~USER_NS" is dropped
+	because the masters carry no linux-info equivalent, only
+	kernel_check_version_string and kernel_version_at_least in arbor's
+	kernel.exlib; so nothing verifies at build time the kernel setting
+	the sandbox paragraph above depends on.
 
 	The downloads carry no Manifest. Neither does any other package in
 	this repository, nor net-www/google-chrome-bin in ::desktop.
@@ -209,6 +227,15 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	driver and creates a second screen; a single-screen session needs an
 	xorg.conf pinning the nvidia driver.
 
+	discord-bin resolves, builds and installs, pulling in 17 packages
+	with no errors. /opt/discord holds the application tree and all nine
+	bootstrap zips, 115 MB of them, and the launcher is at
+	/usr/bin/discord with EBUILD_SECCOMP=true. ldd reports no missing
+	libraries against the Discord binary. The icon and desktop entry
+	install 0644 and the crash handler 0755. Neither build-time assertion
+	fires: files/manifest.json matches DISCORD_MODULES, and every module
+	archive contains files/.
+
 Not verified:
 
 	The three Arch patches apply cleanly but their effects have not been
@@ -216,3 +243,10 @@ Not verified:
 	suspend path, neither of which has been reached on this machine.
 
 	Nothing is tested on any other card, architecture or kernel.
+
+	Discord has never been launched from this package. Nothing here
+	establishes that the application starts, that it reads the nine
+	bootstrap zips instead of downloading the modules, that the update
+	disabler takes effect, or that the user-namespace sandbox comes up.
+	Those are the claims the package exists to make, and they rest on the
+	build alone.

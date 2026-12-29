@@ -20,7 +20,7 @@ EBUILD_WAYLAND=false
 # run, the application's own updater comes back on, so report that rather than
 # failing silently.
 if [[ -x @@DESTDIR@@/disable-breaking-updates.py ]] ; then
-	@@DESTDIR@@/disable-breaking-updates.py \
+	@@DESTDIR@@/disable-breaking-updates.py >/dev/null \
 		|| echo "discord: could not disable host updates; Discord may ask to update itself" >&2
 else
 	echo "discord: @@DESTDIR@@/disable-breaking-updates.py is missing or not executable" >&2
