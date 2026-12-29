@@ -1,0 +1,22 @@
+# Local scratch only.
+#
+# Nothing here may match a file a package ships. A package's files/ directory
+# holds patches and files the package installs, such as
+# net-im/discord-bin/files/launcher.sh, which is installed as /usr/bin/discord.
+# Ignoring those by pattern would break the package for everyone who clones
+# this repository while still building on the machine that wrote them, so this
+# file deliberately matches no source extension.
+
+# Editor and merge leftovers
+*~
+*.swp
+*.swo
+*.orig
+*.rej
+
+# Deliberately kept out of the repository
+/local/
+*.local
+
+# OS detritus
+.DS_Store
