@@ -11,10 +11,11 @@ SUMMARY="All-in-one voice and text chat for gamers"
 DESCRIPTION="
 Upstream distributes only a launcher that downloads the application at first
 run and keeps updating it outside the package manager. This package instead
-fetches the same archives that launcher would, pins them at ${PV}, and bundles
-the Node modules into resources/bootstrap so they are not downloaded on
-first run. The host update check is disabled on launch. Security fixes for the
-bundled Chromium and ffmpeg reach this system only when this package is bumped.
+fetches the same archives that launcher would, pins them at ${PV}, and installs
+the Node modules into resources/standalone_modules, which is where Discord
+resolves them from when its updater is disabled. Nothing is downloaded at
+runtime. Security fixes for the bundled Chromium and ffmpeg reach this system
+only when this package is bumped.
 "
 HOMEPAGE="https://discord.com"
 
@@ -62,7 +63,6 @@ RESTRICT="mirror strip"
 DEPENDENCIES="
     build:
         app-arch/brotli
-        app-arch/zip
         dev-lang/python:*[>=3.6]
     run:
         dev-lang/python:*[>=3.6]
@@ -114,16 +114,16 @@ pkg_setup() {
     exdirectory --allow /opt
 }
 
-# Unpack one Node module and zip it into resources/bootstrap, which is where
-# the application looks before it would otherwise download the module itself.
-discord_repackage_module() {
+# Unpack one Node module into resources/standalone_modules. That directory is
+# what Discord adds to Node's module search path when the updater is disabled,
+# so require() resolves each module straight off disk. The DIRECTORY name is
+# what resolution uses: discord_erlpack's own package.json declares no name.
+discord_install_module() {
     local m=${1}
-
-    # Each module is unpacked in isolation, so one archive cannot write over
-    # another and a stray top-level entry cannot reach the application tree.
-    # Removed first: a scratch directory left by an interrupted build would
-    # otherwise be zipped into this module.
     local scratch="${TEMP}"/module-${m}
+
+    # A scratch directory left by an interrupted build would otherwise be
+    # merged into this module, so it is removed rather than reused.
     edo rm -rf "${scratch}"
     edo mkdir "${scratch}"
 
@@ -133,33 +133,7 @@ discord_repackage_module() {
 
     [[ -d ${scratch}/files ]] || die "${m} archive does not contain files/"
 
-    # zip follows symlinks and exits 0 either way, so a link out of the module
-    # would bake the build host's copy of that file into a shipped zip, and a
-    # dangling one would be dropped without a word. At this version only
-    # discord_voice carries a link, an npm .bin shim whose target sits in the
-    # same archive; this keeps it that way instead of trusting the next bump.
-    # Both sides are canonicalised before comparison: paludis composes its
-    # paths with a doubled slash, which readlink -f collapses, so comparing a
-    # resolved target against an unresolved prefix never matches.
-    local root link target
-    root=$(readlink -f "${scratch}"/files) || die "${m}: cannot resolve the module root"
-    while read -r link ; do
-        [[ -n ${link} ]] || continue
-        [[ -e ${link} ]] \
-            || die "${m}: dangling symlink, which zip would silently drop: $(readlink "${link}")"
-        target=$(readlink -f "${link}") || die "${m}: cannot resolve ${link}"
-        [[ ${target} == "${root}"/* ]] \
-            || die "${m}: symlink leaves the module: $(readlink "${link}") -> ${target}"
-    done < <(find "${scratch}"/files -type l)
-
-    # No -y, which matches Gentoo's recipe: the shim dereferences to a working
-    # copy, where storing it as a link would rely on Discord's first-run
-    # extractor recreating it.
-    edo pushd "${scratch}"/files
-    edo zip -rq "${scratch}"/${m}.zip .
-    edo popd
-
-    edo mv "${scratch}"/${m}.zip "${WORK}"/resources/bootstrap/
+    edo mv "${scratch}"/files "${WORK}"/resources/standalone_modules/${m}
     edo rm -r "${scratch}"
 }
 
@@ -171,66 +145,41 @@ src_unpack() {
     edo rm "${TEMP}"/${PNV}.tar
     edo mv "${WORKBASE}"/files "${WORK}"
 
-    # Ours declares every bundled module present; upstream's ships its six at
-    # version zero, which is what makes the application fetch them. Checked
-    # here, before the modules are repackaged, so a mismatch costs a moment
-    # rather than nine extractions. The upstream manifest in the base archive
-    # is the authoritative module list, so a module added upstream that this
-    # package does not bundle fails the build rather than being fetched at
-    # runtime. Validated by parsing rather than by grep, because an unparseable
-    # manifest, or one whose entries have been nested inside another object, is
-    # the same thing to the application as an absent one.
-    edo python3 -I - "${FILES}"/manifest.json \
-        "${WORK}"/resources/bootstrap/manifest.json "${DISCORD_MODULES[@]}" <<'MANIFEST_CHECK'
-import json, sys
-
-def no_duplicates(pairs):
-    seen = {}
-    for key, value in pairs:
-        if key in seen:
-            raise ValueError("duplicate key %r" % key)
-        seen[key] = value
-    return seen
-
-def load(path):
-    try:
-        with open(path) as handle:
-            data = json.load(handle, object_pairs_hook=no_duplicates)
-    except (OSError, ValueError) as error:
-        sys.exit("%s: %s" % (path, error))
-    if not isinstance(data, dict):
-        sys.exit("%s: expected a JSON object, got %s" % (path, type(data).__name__))
-    return data
-
-def present(value):
-    # bool is a subclass of int, so true would otherwise compare equal to 1.
-    return isinstance(value, int) and not isinstance(value, bool) and value == 1
-
-ours_path, upstream_path, bundled = sys.argv[1], sys.argv[2], set(sys.argv[3:])
-ours = load(ours_path)
-
-absent = sorted(k for k, v in ours.items() if not present(v))
-if absent:
-    sys.exit("%s: not declared present at version 1: %s"
-             % (ours_path, ", ".join("%s=%r" % (k, ours[k]) for k in absent)))
-
-missing, unexpected = sorted(bundled - set(ours)), sorted(set(ours) - bundled)
-if missing or unexpected:
-    sys.exit("%s does not match DISCORD_MODULES: missing [%s], unexpected [%s]"
-             % (ours_path, ", ".join(missing), ", ".join(unexpected)))
-
-unbundled = sorted(set(load(upstream_path)) - set(ours))
-if unbundled:
-    sys.exit("upstream declares modules this package does not bundle, so the "
-             "application would fetch them at runtime: %s" % ", ".join(unbundled))
-MANIFEST_CHECK
+    edo mkdir "${WORK}"/resources/standalone_modules
 
     local m
     for m in "${DISCORD_MODULES[@]}" ; do
-        discord_repackage_module "${m}"
+        discord_install_module "${m}"
     done
 
-    edo cp "${FILES}"/manifest.json "${WORK}"/resources/bootstrap/manifest.json
+    # Discord branches on buildInfo.disableUpdater at startup. True, and it
+    # calls registerLocalModulePaths, which puts resources/standalone_modules
+    # on Node's search path. False, which is what upstream ships, and it
+    # expects its own updater to have installed the modules into the user's
+    # home, then dies on the first require. standaloneModules selects the
+    # directory; localModulesRoot would name an absolute path instead.
+    edo python3 -I - "${WORK}"/resources/build_info.json <<'PATCH_BUILD_INFO'
+import json, sys
+
+path = sys.argv[1]
+with open(path) as handle:
+    info = json.load(handle)
+info["disableUpdater"] = True
+info["standaloneModules"] = True
+with open(path, "w") as handle:
+    json.dump(info, handle, indent=2)
+    handle.write("\n")
+PATCH_BUILD_INFO
+
+    # Assert both halves landed. An unpatched build_info or a missing module
+    # is precisely the failure this replaces, and it is invisible until the
+    # application is launched.
+    for m in "${DISCORD_MODULES[@]}" ; do
+        [[ -f ${WORK}/resources/standalone_modules/${m}/package.json ]] \
+            || die "${m} is not in standalone_modules"
+    done
+    edo grep -q '"disableUpdater": true' "${WORK}"/resources/build_info.json
+    edo grep -q '"standaloneModules": true' "${WORK}"/resources/build_info.json
 }
 
 src_prepare() {
