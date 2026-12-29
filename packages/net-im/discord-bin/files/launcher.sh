@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Launcher for net-im/discord-bin.
-# The install paths below are substituted at build time.
+# The install path below is substituted at build time.
 
 declare -a discord_parameters
 
@@ -16,7 +16,14 @@ EBUILD_WAYLAND=false
 	--enable-wayland-ime
 )
 
-# Stops Discord demanding a download that this package controls.
-@@DESTDIR@@/disable-breaking-updates.py
+# Stops Discord demanding a download that this package controls. If it does not
+# run, the application's own updater comes back on, so report that rather than
+# failing silently.
+if [[ -x @@DESTDIR@@/disable-breaking-updates.py ]] ; then
+	@@DESTDIR@@/disable-breaking-updates.py \
+		|| echo "discord: could not disable host updates; Discord may ask to update itself" >&2
+else
+	echo "discord: @@DESTDIR@@/disable-breaking-updates.py is missing or not executable" >&2
+fi
 
 exec @@DESTDIR@@/Discord "${discord_parameters[@]}" "$@"

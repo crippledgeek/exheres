@@ -1,19 +1,20 @@
-# Copyright 2026 Mattias Carlsson
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
 # Distributed under the terms of the GNU General Public License v2
 # Based in part upon 'discord-1.0.168.ebuild' from Gentoo, which is:
 #     Copyright 1999-2026 Gentoo Authors
 # Based in part upon 'google-chrome-bin-159.0.8154.112.exheres-0' from ::desktop, which is:
 #     Copyright 2017-2018 Rasmus Thomsen <cogitri@exherbo.org>
 
-require freedesktop-desktop freedesktop-mime gtk-icon-cache
+require freedesktop-desktop gtk-icon-cache
 
 SUMMARY="All-in-one voice and text chat for gamers"
 DESCRIPTION="
 Upstream distributes only a launcher that downloads the application at first
 run and keeps updating it outside the package manager. This package instead
 fetches the same archives that launcher would, pins them at ${PV}, and bundles
-the Node modules into resources/bootstrap so the application never fetches
-anything itself. Host updates are disabled on launch for the same reason.
+the nine Node modules into resources/bootstrap so they are not downloaded on
+first run. The host update check is disabled on launch. Security fixes for the
+bundled Chromium and ffmpeg reach this system only when this package is bumped.
 "
 HOMEPAGE="https://discord.com"
 
@@ -63,8 +64,8 @@ DEPENDENCIES="
         app-arch/brotli
         app-arch/zip
     run:
-        dev-lang/python:*[>=3.0]
-        dev-libs/at-spi2-core
+        dev-lang/python:*[>=3.6]
+        dev-libs/at-spi2-core[>=2.46.0]
         dev-libs/expat
         dev-libs/glib:2
         dev-libs/nspr
@@ -112,16 +113,24 @@ pkg_setup() {
 discord_repackage_module() {
     local m=${1}
 
+    # Each module gets its own empty directory: extracting into WORKBASE would
+    # unpack over the already-assembled application tree.
+    local scratch="${TEMP}"/module-${m}
+    edo mkdir -p "${scratch}"
+
     edo brotli -d "${FETCHEDDIR}"/${PNV}-${m}.distro -o "${TEMP}"/${m}.tar
-    edo tar xf "${TEMP}"/${m}.tar -C "${WORKBASE}"
+    edo tar xf "${TEMP}"/${m}.tar -C "${scratch}" --no-same-owner --no-same-permissions
     edo rm "${TEMP}"/${m}.tar
 
-    edo pushd "${WORKBASE}"/files
-    edo zip -rq "${WORKBASE}"/${m}.zip .
+    [[ -d ${scratch}/files ]] || die "${m} archive does not contain files/"
+
+    # -y stores symlinks as symlinks; without it zip embeds the target's contents.
+    edo pushd "${scratch}"/files
+    edo zip -ryq "${scratch}"/${m}.zip .
     edo popd
 
-    edo mv "${WORKBASE}"/${m}.zip "${WORK}"/resources/bootstrap/
-    edo rm -r "${WORKBASE}"/files
+    edo mv "${scratch}"/${m}.zip "${WORK}"/resources/bootstrap/
+    edo rm -r "${scratch}"
 }
 
 src_unpack() {
@@ -138,7 +147,15 @@ src_unpack() {
     done
 
     # Ours declares every bundled module as present; upstream's lists six at
-    # version zero, which is what makes the application fetch them.
+    # version zero, which is what makes the application fetch them. If the two
+    # ever disagree the application fetches the difference at runtime, which is
+    # the one thing this package exists to prevent, so fail the build instead.
+    local declared bundled
+    declared=$(grep -oE '"discord_[a-z_]+"' "${FILES}"/manifest.json | tr -d '"' | sort)
+    bundled=$(printf '%s\n' "${DISCORD_MODULES[@]}" | sort)
+    [[ ${declared} == "${bundled}" ]] \
+        || die "files/manifest.json and DISCORD_MODULES declare different modules"
+
     edo cp "${FILES}"/manifest.json "${WORK}"/resources/bootstrap/manifest.json
 }
 
@@ -160,8 +177,12 @@ src_prepare() {
 src_install() {
     exeinto ${DISCORD_DEST}
     doexe "${WORK}"/Discord
+    # Installed without the setuid bit, as net-www/google-chrome-bin does.
+    # Exherbo uses the kernel user-namespace sandbox; where that is unavailable
+    # Chromium aborts rather than running unsandboxed, so this fails closed.
     doexe "${WORK}"/chrome-sandbox
-    doexe "${WORK}"/chrome_crashpad_handler
+    # Absent from some upstream releases.
+    [[ -x ${WORK}/chrome_crashpad_handler ]] && doexe "${WORK}"/chrome_crashpad_handler
     doexe "${WORK}"/libEGL.so
     doexe "${WORK}"/libffmpeg.so
     doexe "${WORK}"/libGLESv2.so
@@ -175,9 +196,12 @@ src_install() {
     doins "${WORK}"/icudtl.dat
     doins "${WORK}"/snapshot_blob.bin
     doins "${WORK}"/v8_context_snapshot.bin
+    # The loader finds the bundled software driver through this manifest.
+    doins "${WORK}"/vk_swiftshader_icd.json
     insopts -m0755
     doins -r "${WORK}"/locales
     doins -r "${WORK}"/resources
+    insopts -m0644
 
     exeinto ${DISCORD_DEST}
     newexe "${FETCHEDDIR}"/disable-breaking-updates-${UPDATE_DISABLER_COMMIT}.py disable-breaking-updates.py
@@ -198,12 +222,20 @@ src_install() {
 
 pkg_postinst() {
     freedesktop-desktop_pkg_postinst
-    freedesktop-mime_pkg_postinst
     gtk-icon-cache_pkg_postinst
+
+    elog "chrome-sandbox is deliberately not setuid. Discord relies on the kernel"
+    elog "user-namespace sandbox, so CONFIG_USER_NS must be enabled and"
+    elog "unprivileged user namespaces must not be restricted. If Discord refuses"
+    elog "to start with a sandbox error, enable those rather than passing"
+    elog "--no-sandbox, which removes the sandbox entirely."
+    elog ""
+    elog "This package pins Discord and disables upstream's own updater. Discord"
+    elog "bundles a Chromium engine and its own ffmpeg, and security fixes for"
+    elog "those reach this system only when this package is bumped."
 }
 
 pkg_postrm() {
     freedesktop-desktop_pkg_postrm
-    freedesktop-mime_pkg_postrm
     gtk-icon-cache_pkg_postrm
 }

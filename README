@@ -117,6 +117,46 @@ x11-server/xlibre-server-25.1.12
 	load.
 
 
+net-im/discord-bin-1.0.177
+
+	Discord. Upstream no longer ships the application: the official .deb
+	and tarball contain a launcher that downloads it into the user's home
+	on first run and keeps updating it outside the package manager. This
+	package fetches the same archives that launcher would, pins them at
+	the package version, and bundles the nine Node modules into
+	resources/bootstrap so they are not downloaded on first run. A script
+	from Flathub, pinned to a commit, disables the host update check on
+	launch.
+
+	The cost of that is the thing to know. Discord bundles a Chromium
+	engine and its own ffmpeg, and both parse content sent by anyone who
+	can reach you. With upstream's updater disabled, security fixes for
+	them reach this system only when this package is bumped. Nothing else
+	updates them.
+
+	chrome-sandbox is installed without the setuid bit, as
+	net-www/google-chrome-bin in ::desktop does. Discord relies on the
+	kernel user-namespace sandbox, so CONFIG_USER_NS must be enabled and
+	unprivileged user namespaces must not be restricted. Where they are,
+	Chromium aborts rather than running unsandboxed, so it fails closed.
+	--no-sandbox is not the fix for that abort.
+
+	Five departures from Gentoo's net-im/discord, which the exheres is
+	based on. chrome-sandbox is not setuid. The seccomp switch is
+	inverted to disable_seccomp, because exheres options default off and
+	Gentoo's +seccomp would otherwise mean the sandbox is disabled unless
+	asked for. libvulkan.so.1 and vk_swiftshader_icd.json are installed,
+	which Gentoo omits and ::desktop's Chrome installs. The crash handler
+	is installed with doexe rather than doins. Wayland sits behind its own
+	option, because libwayland is not a NEEDED entry on the binary and is
+	used only by the Ozone backend.
+
+	The downloads carry no Manifest. Neither does any other package in
+	this repository, nor net-www/google-chrome-bin in ::desktop.
+
+	appindicator and wayland are off by default. A third-party repository
+	cannot set an option default, so enable them in options.conf.
+
 Requirements
 ------------
 
