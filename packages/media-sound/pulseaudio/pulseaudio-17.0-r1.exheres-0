@@ -1,0 +1,11 @@
+# Copyright 2009 Saleem Abdulrasool <compnerd@compnerd.org>
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require pulseaudio
+
+PLATFORMS="~amd64 ~armv7 ~armv8 ~x86"
+
+DEFAULT_SRC_PREPARE_PATCHES=(
+    "${FILES}"/${PN}-volume-test-align.patch
+)
