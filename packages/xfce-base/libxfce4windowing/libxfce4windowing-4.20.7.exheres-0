@@ -1,0 +1,73 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+# Written from scratch: ::xfce carries no libxfce4windowing at all, because that
+# repository stops at Xfce 4.18 and this library first shipped with 4.20.
+# Structure follows libxfce4util-4.18.2-r1.exheres-0 from the ::xfce repository:
+#     Copyright 2008, 2009 Ingmar Vanhassel <ingmar@exherbo.org>
+
+require xfce-4-20
+
+SUMMARY="Windowing concept abstraction library for X11 and Wayland"
+HOMEPAGE="https://docs.xfce.org/xfce/libxfce4windowing/start"
+
+# The exlib sets GPL-2, which is right for Xfce applications. This library is
+# LGPL-2.1, per its own COPYING and the headers.
+LICENCES="LGPL-2.1"
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS="
+    debug
+    gobject-introspection
+    gtk-doc
+    (
+        wayland
+        x11
+    ) [[
+        number-selected = at-least-one
+        description = [ configure.ac aborts unless one windowing backend is enabled ]
+    ]]
+    ( linguas: ar ast bg ca cs da de el en_CA en_GB eo es et fi fr ga gl he hr hu id ie it ja ka kk
+               ko lo lt nb nl oc pl pt pt_BR ro ru sk sl sq sr sv th tr ug uk vi zh_CN zh_TW )
+"
+
+DEPENDENCIES="
+    build:
+        gtk-doc? ( dev-doc/gtk-doc[>=1.30] )
+        wayland? ( sys-libs/wayland-protocols[>=1.25] )
+    build+run:
+        dev-libs/glib:2[>=2.72.0][gobject-introspection(+)?]
+        x11-libs/gdk-pixbuf:2.0[>=2.42.8]
+        x11-libs/gtk+:3[>=3.24.10]
+        gobject-introspection? ( gnome-desktop/gobject-introspection:1[>=1.72.0] )
+        wayland? ( sys-libs/wayland[>=1.20] )
+        x11? (
+            dev-libs/libdisplay-info:=[>=0.1.1]
+            gnome-desktop/libwnck:3.0[>=3.14]
+            x11-libs/libX11[>=1.6.7]
+            x11-libs/libXrandr[>=1.5.0]
+        )
+"
+
+# xdt-gen-visibility ships in the tarball and configure finds it in $PWD, so
+# xfce4-dev-tools is not a build dependency here. --enable-visibility is left
+# at its own default for the same reason: it is compiler symbol-visibility
+# tuning rather than a feature, and the tooling it needs is already present.
+#
+# --disable-tests is upstream's own test suite, not a feature.
+#
+# This release ships both autotools and Meson and is built with autotools. The
+# Meson build offers a vala option; configure.ac does not, it has no
+# VAPIGEN_CHECK, unlike libxfce4util which does. So there is no vapi option
+# here: it would be an option for a build system this package does not use.
+
+DEFAULT_SRC_CONFIGURE_PARAMS=(
+    --enable-nls
+    --disable-tests
+)
+DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
+    debug
+    'gobject-introspection introspection'
+    gtk-doc
+    wayland
+    x11
+)

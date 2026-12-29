@@ -1,0 +1,101 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+# Based on Thunar-4.18.11.exheres-0 from the ::xfce repository, which is:
+#     Copyright 2008, 2009 Ingmar Vanhassel <ingmar@exherbo.org>
+#     Copyright 2009 Elias Pipping <elias@pipping.org>
+#     Copyright 2011 Mickaël Guérin <kael@crocobox.org>
+#     Copyright 2015 Kylie McClain <somasis@exherbo.org>
+#     Based in part upon 'thunar-0.9.0-r2.ebuild' from Gentoo, which is:
+#         Copyright 1999-2008 Gentoo Foundation.
+
+require xfce-4-20 [ pnv=${PNV/Thunar/thunar} ]
+require freedesktop-desktop gtk-icon-cache
+
+SUMMARY="Modern, fast and easy-to-use file manager for Xfce"
+HOMEPAGE="https://docs.xfce.org/xfce/${PN,,}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+
+# 4.20 dropped the per-plugin configure switches: apr, sbr, tpa, uca, wallpaper
+# and sendto-email are all built unconditionally now, so the plugins: group from
+# the 4.18 exheres is gone. Its exif, pcre2, freetype, libpng, at-spi2-core,
+# jpeg provider and gtk-layer-shell dependencies are gone too, because 4.20's
+# configure.ac checks for none of them; thumbnailing lives in tumbler.
+MYOPTIONS="
+    debug
+    gio-unix [[ description = [ GIO UNIX features, used for mount and unmount handling ] ]]
+    gudev [[ description = [ Removable device handling through libgudev ] ]]
+    libnotify [[ description = [ Mount and unmount notifications ] ]]
+    ( linguas: am ar ast be bg bn ca cs da de el en_AU en_GB eo es et eu fa_IR fi fr gl he hr hu hy
+               hy_AM hye id ie is it ja ka kk ko lo lt lv ms nb nl nn oc pa pl pt pt_BR ro ru si sk
+               sl sq sr sv te th tr ug uk ur ur_PK vec vi zh_CN zh_HK zh_TW )
+"
+
+# Tests need a running X display, and this box has none outside a build.
+RESTRICT="test"
+
+DEPENDENCIES="
+    build+run:
+        dev-libs/glib:2[>=2.72.0]
+        dev-util/desktop-file-utils
+        x11-libs/gdk-pixbuf:2.0[>=2.42.8]
+        x11-libs/gtk+:3[>=3.24.0]
+        x11-libs/libICE
+        x11-libs/libSM
+        x11-libs/pango[>=1.38.0]
+        x11-misc/shared-mime-info
+        xfce-base/exo[>=4.19.0]
+        xfce-base/libxfce4ui[>=4.17.6]
+        xfce-base/libxfce4util[>=4.17.2]
+        xfce-base/xfconf[>=4.12.0]
+        gudev? ( gnome-desktop/libgudev[>=145] )
+        libnotify? ( x11-libs/libnotify[>=0.4.0] )
+    recommendation:
+        xfce-extra/tumbler
+    suggestion:
+        xfce-extra/thunar-archive-plugin [[
+            description = [ Thunar can handle archives in the context menus with thunar-archive-plugin ]
+        ]]
+        xfce-extra/thunar-media-tags-plugin [[
+            description = [ Thunar can view and edit music metadata with thunar-media-tags-plugin ]
+        ]]
+        xfce-extra/thunar-volman [[
+            description = [ Automatic management of removable media ]
+        ]]
+"
+
+# The tarball is lowercase where the package name is not.
+WORK=${WORKBASE}/${PNV/Thunar/thunar}
+
+# libxfce4kbd-private-3 comes from libxfce4ui's keyboard library, which is
+# enabled by default there.
+#
+# gio-unix is now an option rather than forced on, matching xfce-base/exo which
+# exposes the same upstream feature. It needs no dependency of its own:
+# gio-unix-2.0 ships in glib, which is already required. Exherbo options
+# default off, so the matching options.conf.d entry is what keeps it enabled.
+#
+# Three switches are deliberately not offered. --with-helper-path-prefix and
+# --with-thunarx-dirs are install paths, already correct by default, and
+# --enable-custom-thunarx-dirs exists only to turn the second one on. All three
+# are packaging decisions rather than user choices.
+DEFAULT_SRC_CONFIGURE_PARAMS=(
+    --enable-nls
+)
+DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
+    debug
+    gio-unix
+    gudev
+    'libnotify notifications'
+)
+
+pkg_postinst() {
+    freedesktop-desktop_pkg_postinst
+    gtk-icon-cache_pkg_postinst
+}
+
+pkg_postrm() {
+    freedesktop-desktop_pkg_postrm
+    gtk-icon-cache_pkg_postrm
+}

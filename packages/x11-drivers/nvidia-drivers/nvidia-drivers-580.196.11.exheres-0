@@ -8,6 +8,17 @@ PLATFORMS="~amd64 ~x86"
 # 580 is the last branch supporting Maxwell, Pascal and Volta. It is kept here
 # for those cards; newer cards should use the version in ::hardware.
 #
+# ALWAYS NAME THE VERSION AND THE REPOSITORY WHEN RESOLVING THIS PACKAGE:
+#
+#     cave resolve -x '=x11-drivers/nvidia-drivers-580.196.11:0::crippledgeek'
+#
+# This package does NOT shadow ::hardware. Shadowing only holds while the
+# local version is ahead, and ::hardware carries 620.85.02, so a bare
+# 'cave resolve x11-drivers/nvidia-drivers' selects 620 and silently proposes
+# a driver that has dropped Pascal support. Verified on 26 Dec 2026, when a
+# plain resolve started pulling 620.85.02 on a GTX 1080 machine. A package
+# mask against >=600 is the enforcement; this comment is the reminder.
+#
 # The open kernel modules require Turing or newer, so on the cards this branch
 # exists for the kernel-open option must be disabled. These patches are against
 # the proprietary kernel/ tree.
@@ -18,7 +29,10 @@ PLATFORMS="~amd64 ~x86"
 # does not: it was collected without one and its origin has not been
 # re-established, which is noted in the patch itself.
 #
-# Exercised on 7.4.0: 0010 and 0011, both required to build. 0001, 0002 and
+# Exercised on 7.4.0: 0010 and 0011, both required to build. 0011 is also
+# required for FRAMEBUFFER support rather than only for the build: without it
+# the drm_client_setup conftest case includes the deleted drm/drm_fb_helper.h,
+# fails to compile, and NV_DRM_FBDEV_AVAILABLE is never defined. 0001, 0002 and
 # 0005 apply cleanly but their effects have not been tested here.
 DEFAULT_SRC_PREPARE_PATCHES=(
     "${FILES}"/0001-Enable-atomic-kernel-modesetting-by-default.patch
@@ -36,6 +50,22 @@ MYOPTIONS+="
     ]]
 "
 
+# The exlib generates a complete dkms.conf, with AUTOINSTALL and all five
+# modules, and then its pkg_postinst tells the user "You will have to compile
+# it by hand." Nothing in ::hardware's DEPENDENCIES names dkms, so the tool
+# that consumes the generated config is never installed. The result is a
+# package that looks installed, loads no modules, and leaves someone running
+# make by hand in /usr/src, which is not reproducible and does not survive a
+# kernel rebuild. Declared here as a run dependency because it is needed after
+# the package is installed, not while building it.
+DEPENDENCIES+="
+    suggestion:
+        sys-kernel/dkms [[
+            description = [ Builds and installs the kernel modules from the dkms.conf this package
+                            ships; without it the modules must be compiled by hand ]
+        ]]
+"
+
 # ::hardware's exlib walks NVIDIA's .manifest and installs each entry by its
 # class. There is no case for NVIDIA_MODPROBE or NVIDIA_MODPROBE_MANPAGE, so
 # nvidia-modprobe is silently dropped even though the manifest declares it
@@ -51,8 +81,28 @@ MYOPTIONS+="
 # the modules on demand for an unprivileged process. Turn the option off to
 # keep the setuid binary off the system and rely on the udev rules, in which
 # case the modules need loading at boot.
+# The dkms.conf shipped in the .run hardcodes PACKAGE_NAME="nvidia" while this
+# package is called nvidia-drivers, and the exlib installs the module source to
+# /usr/src/${PNV}. dkms resolves a module to /usr/src/${PACKAGE_NAME}-${PACKAGE_VERSION},
+# so the two disagree and 'dkms add nvidia-drivers/${PV}' finds nothing.
+#
+# Every other dkms package in these repositories, input/xone and
+# media-video/v4l2loopback, has the two agreeing for free because the package
+# name IS the module name. Align this one the same way, by correcting the
+# config rather than by moving the directory off ${PNV} and away from the
+# convention those packages share.
+src_configure() {
+    nvidia-drivers_src_configure
+
+    local kdir=kernel
+    option kernel-open && kdir=kernel-open
+
+    edo sed -e "s:^PACKAGE_NAME=.*:PACKAGE_NAME=\"${PN}\":" -i ${kdir}/dkms.conf
+}
+
 src_install() {
     nvidia-drivers_src_install
+
 
     # The .run ships one x86_64 nvidia-modprobe and nothing for i686, and the
     # exlib's 32-bit install path deliberately installs no utility binaries, so
@@ -64,5 +114,43 @@ src_install() {
 
         edo gunzip nvidia-modprobe.1.gz
         doman nvidia-modprobe.1
+    fi
+}
+
+# Replaces the exlib's postinst rather than extending it. The exlib's version
+# prints instructions to compile the modules by hand and points at the old
+# /usr/src/${PNV} path, both of which are wrong here. The one line worth
+# keeping is the libglvnd alternative fix, reproduced below.
+#
+# THIS PHASE REGISTERS THE MODULE WITH dkms AND DELIBERATELY DOES NOT BUILD IT.
+# A kernel module cannot be compiled from inside a paludis phase: Exherbo bans
+# the bare compiler name in the build environment, so dkms, which shells out to
+# make with CC=gcc, fails with
+#
+#     !!! Exheres bug: 'gcc' banned by distribution
+#     *** Failed CC sanity check. Bailing out! ***
+#
+# Verified on 26 Dec 2026. Outside the build environment the same dkms command
+# succeeds, so the build belongs there. Registration is enough, because
+# dkms.conf carries AUTOINSTALL="yes" and dkms's own hooks run outside paludis,
+# so every later kernel is rebuilt without this package being involved.
+pkg_postinst() {
+    nonfatal edo eclectic opengl update --ignore nvidia-drivers
+
+    elog "The kernel module source is installed with a dkms.conf, but the modules"
+    elog "are NOT built here: a kernel module cannot be compiled from inside a"
+    elog "paludis phase. Register and build them once, as root, outside it:"
+    elog ""
+    elog "    dkms add ${PN}/${PV}"
+    elog "    dkms install ${PN}/${PV} -k <kernel-version>"
+    elog ""
+    elog "Check the result with 'dkms status'. AUTOINSTALL is set, so later"
+    elog "kernels are rebuilt automatically and this step is not repeated."
+
+    if option kernel-open ; then
+        elog "The open kernel modules are recommended but only supported by"
+        elog "Turing, Ampere and forward (GeForce 1650+ and Quadro 3000+)."
+        elog "Blackwell and later are only supported by the open kernel modules."
+        elog "For details see chapter 44 of /usr/share/doc/${PNVR}/README.txt."
     fi
 }

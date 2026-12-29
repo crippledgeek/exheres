@@ -1,0 +1,38 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+#
+# The symbol glyphs from Nerd Fonts, without patching them into any text face.
+#
+# x11-apps/kitty needs this at build time, not only at run time: setup.py's
+# add_builtin_fonts looks the font up with
+# `fc-list :postscriptname=SymbolsNFM` and copies the file it finds into the
+# package it is building. On Linux there is no fallback path and no way to skip
+# the step, so kitty will not configure without this installed.
+#
+# The release tarball unpacks flat, with no top level directory, so WORK points
+# at WORKBASE. It carries two faces, the monospaced one kitty wants and a
+# proportional one, plus upstream's own fontconfig snippet.
+
+require xfont
+
+MY_PN="NerdFontsSymbolsOnly"
+FONT="nerd-fonts-symbols"
+
+SUMMARY="Nerd Fonts symbol glyphs, unpatched"
+HOMEPAGE="https://github.com/ryanoasis/nerd-fonts"
+DOWNLOADS="${HOMEPAGE}/releases/download/v${PV}/${MY_PN}.tar.xz"
+
+LICENCES="MIT"
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS=""
+
+WORK="${WORKBASE}"
+
+src_install() {
+    insinto /usr/share/fonts/X11/${FONT}
+    doins *.ttf
+
+    insinto /usr/share/fontconfig/conf.avail
+    doins 10-nerd-font-symbols.conf
+}

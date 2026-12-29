@@ -1,0 +1,15 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xlibre-driver
+
+SUMMARY="XLibre video driver for XGI"
+
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS=""
+
+DEPENDENCIES+="
+    build+run:
+        x11-libs/libpciaccess[>=0.8.0]
+        x11-dri/libdrm[>=2.0]
+"

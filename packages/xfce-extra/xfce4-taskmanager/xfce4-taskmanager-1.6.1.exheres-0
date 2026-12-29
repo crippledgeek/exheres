@@ -1,0 +1,41 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xfce-4-20-meson [ module=apps suffix=tar.xz ]
+
+SUMMARY="Task manager for the Xfce desktop"
+HOMEPAGE="https://docs.xfce.org/apps/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS="
+    X
+    wnck [[ description = [ Match processes to their windows through libwnck ] ]]
+"
+
+# libXmu is checked unconditionally by meson.build, not behind the x11 option.
+DEPENDENCIES+="
+    build+run:
+        dev-libs/glib:2[>=2.66.0]
+        x11-libs/cairo[>=1.5.0]
+        x11-libs/gtk+:3[>=3.24.0][X?]
+        x11-libs/libXmu[>=1.1.2]
+        xfce-base/libxfce4ui[>=4.18.0]
+        xfce-base/libxfce4util[>=4.18.0]
+        xfce-base/xfconf[>=4.18.0]
+        X? ( x11-libs/libX11[>=1.6.7] )
+        wnck? ( gnome-desktop/libwnck[>=3.2] )
+"
+
+# skel is NOT an /etc/skel configuration, despite the name. meson.build selects
+# task-manager-skel.c as the OS implementation in place of the Linux one, so a
+# build with it enabled reports no processes at all. It exists for porting to a
+# new operating system. Off upstream, and not offered here.
+MESON_SRC_CONFIGURE_PARAMS=(
+    -Dskel=false
+)
+
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    'X x11'
+    wnck
+)

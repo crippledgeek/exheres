@@ -1,0 +1,28 @@
+# Copyright 2007 Alexander Færøy <ahf@exherbo.org>
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xlibre-driver
+
+SUMMARY="XLibre input driver for vmware machines"
+
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS="
+    libudev [[ description = [ Device detection through libudev ] ]]
+    ( providers: eudev systemd ) [[ number-selected = exactly-one ]]
+"
+
+DEPENDENCIES+="
+    build+run:
+        libudev? (
+            providers:eudev? ( sys-apps/eudev )
+            providers:systemd? ( sys-apps/systemd )
+        )
+"
+
+# libudev is on by default on Linux upstream, via --without-libudev to turn it
+# off, so the matching options.conf.d entry keeps that behaviour. The HAL
+# directory switches are install paths for a daemon nothing here uses.
+DEFAULT_SRC_CONFIGURE_OPTION_WITHS=(
+    libudev
+)

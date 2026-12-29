@@ -1,0 +1,49 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xfce-4-20-meson [ module=panel-plugins suffix=tar.xz ]
+
+SUMMARY="Alternate application menu for the Xfce panel"
+HOMEPAGE="https://gottcode.org/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS="
+    accountsservice [[ description = [ Show the user's name and picture from accountsservice ] ]]
+    gtk-layer-shell [[ description = [ Position the menu as a Wayland layer surface ] ]]
+"
+
+DEPENDENCIES+="
+    build+run:
+        dev-libs/glib:2[>=2.50.0]
+        x11-libs/gtk+:3[>=3.22.0]
+        xfce-base/exo[>=4.16.0]
+        xfce-base/garcon[>=4.16.0]
+        xfce-base/xfce4-panel[>=4.16.0]
+        xfce-base/libxfce4ui[>=4.16.0]
+        xfce-base/libxfce4util[>=4.16.0]
+        xfce-base/xfconf[>=4.16.0]
+        accountsservice? ( sys-apps/accountsservice[>=0.6.45] )
+        gtk-layer-shell? (
+            wayland-libs/gtk-layer-shell[>=0.7.0]
+            x11-libs/gtk+:3[wayland]
+        )
+"
+
+# This is Graeme Gott's project rather than part of an Xfce release, but the
+# Xfce archive mirrors it under panel-plugins, so the same download layout
+# applies. It ships CMake as well as Meson; Meson is used here for the same
+# reason as everywhere else in this repository.
+#
+# Upstream's Meson build offers exactly two options and both are now exposed.
+#
+# gtk-layer-shell was hardcoded off because gtk+:3 on this machine has no
+# Wayland backend. That is a fact about this machine rather than about the
+# package, and gtk-layer-shell is packaged, so it becomes an option. The
+# requirement travels through the dependency: selecting it pulls
+# x11-libs/gtk+:3[wayland], so paludis refuses the combination rather than
+# building a layer-shell plugin against a GTK that cannot use it.
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    accountsservice
+    gtk-layer-shell
+)

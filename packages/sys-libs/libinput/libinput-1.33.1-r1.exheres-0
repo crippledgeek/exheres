@@ -1,0 +1,33 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require libinput
+
+SUMMARY="Input device management and event handling library"
+DESCRIPTION="
+Local revision of the upstream 1.33.1 release, built from the same upstream
+source as sys-libs/libinput-1.33.1 in ::desktop. Two differences: which archive
+format is requested from GitLab, and the option set.
+
+::desktop pins debug-gui and lua-plugins below upstream's own defaults without
+offering either. Both are exposed here, defaulting off as all Exherbo options
+do, so the built result is unchanged unless someone asks for them. That
+difference is meant to go upstream to ::desktop rather than live here.
+
+::desktop asks gitlab.freedesktop.org for libinput-1.33.1.tar.gz. That URL
+returns a BZIP2 archive, byte-identical to the one served for the .tar.bz2 and
+.tar URLs, so the unpack step fails with 'not in gzip format' and the package
+cannot be installed. Verified 26 Dec 2026: all three extensions returned the
+same 983292-byte bzip2 file, while the same request against another project on
+the same host returned correct gzip, so it is one project's archive cache and
+not a site-wide fault.
+
+Requesting .tar.bz2 and receiving bzip2 is correct regardless of whether that
+cache is ever repaired, so this is a format choice rather than a workaround
+with a shelf life.
+
+This exists because x11-drivers/xf86-input-libinput in this repository depends
+on it, and without it that package cannot be built on a clean machine.
+"
+
+PLATFORMS="~amd64"

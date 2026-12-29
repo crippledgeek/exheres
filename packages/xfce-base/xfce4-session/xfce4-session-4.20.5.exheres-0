@@ -1,0 +1,69 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+# Based on xfce4-session-4.18.4.exheres-0 from the ::xfce repository, which is:
+#     Copyright 2008, 2009 Ingmar Vanhassel <ingmar@exherbo.org>
+#     Based in part upon 'xfce4-session-4.4.2.ebuild' from Gentoo, which is:
+#         Copyright 1999-2008 Gentoo Foundation.
+
+require xfce-4-20
+
+SUMMARY="Xfce session manager"
+HOMEPAGE="https://docs.xfce.org/xfce/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+
+# The dev-perl/XML-Parser dependency in the 4.18 exheres existed for intltool.
+# 4.20.5 uses AM_GNU_GETTEXT([external]) and references intltool nowhere in its
+# build, so it is gone, and with it the ::perl chain that cannot resolve here.
+#
+# libwnck, libICE, libSM and iceauth moved behind the X11 feature in 4.20;
+# X11R5 session management (--enable-legacy-sm) is on by default and is what
+# needs iceauth at runtime.
+MYOPTIONS="
+    debug
+    gtk-layer-shell [[ requires = [ wayland ] ]]
+    legacy-sm [[ description = [ The legacy XSMP session management protocol, for clients that predate D-Bus ] ]]
+    polkit
+    (
+        wayland
+        x11
+    ) [[ number-selected = at-least-one ]]
+    ( linguas: am ar ast az az_AZ be be@tarask bg bn ca cs da de el en_AU en_CA en_GB eo es et eu
+               fa_IR fi fr gl he hi hr hu hy_AM hye id ie is it ja ka kk ko lt lv ms nb nl nn oc pa
+               pl pt pt_BR ro ru si sk sl sq sr sv te th tr ug uk ur ur_PK vi zh_CN zh_HK zh_TW )
+"
+
+DEPENDENCIES="
+    build+run:
+        dev-libs/glib:2[>=2.72.0]
+        sys-apps/dbus[>=1.1.0]
+        x11-libs/gtk+:3[>=3.24.0]
+        xfce-base/libxfce4ui[>=4.18.4]
+        xfce-base/libxfce4util[>=4.19.2]
+        xfce-base/libxfce4windowing[>=4.19.2]
+        xfce-base/xfconf[>=4.18.0]
+        gtk-layer-shell? ( wayland-libs/gtk-layer-shell[>=0.7.0] )
+        polkit? ( sys-auth/polkit:1[>=0.102] )
+        x11? (
+            gnome-desktop/libwnck:3.0[>=3.10.0]
+            x11-apps/iceauth
+            x11-libs/libICE[>=1.0.10]
+            x11-libs/libSM[>=1.2.3]
+            x11-libs/libX11[>=1.6.7]
+        )
+    recommendation:
+        xfce-extra/xfce4-power-manager [[ description = [ Shutdown and suspend from the session dialog ] ]]
+"
+
+DEFAULT_SRC_CONFIGURE_PARAMS=(
+    --enable-nls
+)
+DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
+    debug
+    legacy-sm
+    'gtk-layer-shell gtk-layer-shell'
+    polkit
+    wayland
+    x11
+)

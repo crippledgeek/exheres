@@ -1,0 +1,56 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xfce-4-20-meson [ module=apps suffix=tar.xz ]
+
+SUMMARY="Terminal emulator for the Xfce desktop"
+HOMEPAGE="https://docs.xfce.org/apps/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS="
+    X
+    doc             [[ description = [ Build the manual page with the DocBook XSL toolchain ] ]]
+    gtk-layer-shell [[ description = [ Drop-down terminal on Wayland through gtk-layer-shell ] ]]
+    utempter        [[ description = [ Record terminal sessions in utmp through libutempter ] ]]
+    wayland         [[ description = [ Wayland backend ] ]]
+"
+
+DEPENDENCIES+="
+    build+run:
+        dev-libs/glib:2[>=2.66.0]
+        dev-libs/pcre2[>=10.00]
+        dev-libs/vte:2.91[>=0.51.3]
+        x11-libs/gtk+:3[>=3.24.0][X?][wayland?]
+        xfce-base/libxfce4ui[>=4.18.0]
+        xfce-base/libxfce4util[>=4.18.0]
+        xfce-base/xfconf[>=4.18.0]
+        X? ( x11-libs/libX11[>=1.6.7] )
+        gtk-layer-shell? ( wayland-libs/gtk-layer-shell[>=0.7.0] )
+        utempter? ( x11-libs/libutempter )
+    build:
+        doc? (
+            app-text/docbook-xsl-stylesheets
+            dev-libs/libxslt
+        )
+"
+
+# gtk-layer-shell is Wayland only but is a separate upstream option from the
+# Wayland backend itself, so it is offered separately rather than tied to it.
+# Enabling wayland pulls the gdk-wayland backend through gtk+:3[wayland], the
+# same mechanism the X option uses to hold the X11 backend on.
+#
+# The session-save feature wants libxfce4session-client 4.21.2, which is the
+# development series; with 4.20 installed it is simply not found. That is an
+# upstream version gate rather than a choice, so there is nothing to expose.
+
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    'X x11'
+    'gtk-layer-shell gtk-layer-shell'
+    'utempter libutempter'
+    'wayland wayland'
+)
+
+MESON_SRC_CONFIGURE_OPTION_SWITCHES=(
+    doc
+)

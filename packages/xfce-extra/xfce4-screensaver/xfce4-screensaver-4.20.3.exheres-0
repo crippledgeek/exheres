@@ -1,0 +1,98 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xfce-4-20-meson [ module=apps suffix=tar.xz ]
+
+SUMMARY="Screen saver and locker for the Xfce desktop"
+HOMEPAGE="https://docs.xfce.org/apps/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS="
+    X
+    docs [[ description = [ Build the manual with the DocBook toolchain ] ]]
+    kbd-layout-indicator [[ description = [ Show a keyboard layout indicator on the lock screen through libxklavier ] ]]
+    shadow [[ description = [ Shadow password support, for verifying a password without PAM ] ]]
+    ( auth-pam auth-pwent auth-none ) [[
+        *description = [ How the lock screen verifies the password that unlocks it ]
+        number-selected = exactly-one
+    ]]
+    ( providers: elogind systemd ) [[
+        *description = [ Session manager consulted for switching, idle state and lock requests ]
+        number-selected = at-most-one
+    ]]
+"
+
+DEPENDENCIES+="
+    build+run:
+        dev-libs/dbus-glib:1[>=0.30]
+        dev-libs/glib:2[>=2.66.0]
+        sys-apps/dbus[>=1.9.2]
+        x11-libs/gtk+:3[>=3.24.0][X?]
+        xfce-base/garcon[>=4.18.0]
+        xfce-base/libxfce4ui[>=4.18.4]
+        xfce-base/libxfce4util[>=4.18.0]
+        xfce-base/xfconf[>=4.18.0]
+        X? (
+            x11-libs/libX11[>=1.6.7]
+            x11-libs/libXext[>=1.0.0]
+            x11-libs/libXScrnSaver[>=1.2.3]
+        )
+        auth-pam? ( sys-libs/pam )
+        kbd-layout-indicator? ( x11-libs/libxklavier[>=5.2] )
+        providers:elogind? ( sys-auth/elogind )
+        providers:systemd? ( sys-apps/systemd )
+    build:
+        docs? ( app-text/xmlto )
+"
+
+# What stays fixed, and why each one.
+#
+# wayland needs libwlembed, which Exherbo does not package at all, so an option
+# would offer something that cannot be built.
+#
+# Two of upstream's five authentication schemes are not offered. bsdauth is the
+# BSD authentication API and has no meaning on Linux. helper hands the password
+# to an external setuid program named by -Dpasswd-helper, which is a path to a
+# binary that has to exist on the host, so it is a site decision rather than a
+# feature and would need a second option to carry the path.
+#
+# consolekit is not offered as a session manager because Exherbo packages no
+# consolekit. none is reachable by selecting neither provider.
+#
+# pam-auth-type chooses which PAM include file the distribution ships,
+# common-auth or system-auth, and auto detects it correctly here. That is a
+# packaging fact about the host rather than a feature of this program.
+#
+# docdir, pam-prefix, linux-pam-localedir and xscreensaverhackdir are paths.
+#
+# WARNING for anyone configuring this package: an authentication scheme must be
+# selected, and shadow and docs default off as every Exherbo option does.
+MESON_SRC_CONFIGURE_PARAMS=(
+    -Dwayland=disabled
+)
+
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    'X x11'
+    docs
+)
+
+MESON_SRC_CONFIGURE_OPTION_SWITCHES=(
+    'kbd-layout-indicator kbd-layout-indicator'
+    shadow
+)
+
+# option() is only meaningful inside a phase, so the two combo settings are
+# built here rather than in the array above, which paludis also sources while
+# generating metadata.
+src_configure() {
+    MESON_SRC_CONFIGURE_PARAMS+=(
+        -Dauthentication-scheme=$(if option auth-pwent; then echo pwent
+                                  elif option auth-none; then echo none
+                                  else echo pam; fi)
+        -Dsession-manager=$(if option providers:systemd; then echo systemd
+                            elif option providers:elogind; then echo elogind
+                            else echo none; fi)
+    )
+    meson_src_configure
+}

@@ -1,0 +1,66 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xfce-4-20 [ module=xfce ]
+
+SUMMARY="Thumbnail service for the Xfce desktop"
+HOMEPAGE="https://docs.xfce.org/xfce/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+
+# Every thumbnailer upstream ships is exposed here. They are all independent
+# plugins loaded at runtime, so each one costs only its own dependency, and
+# which file types should get thumbnails is not a decision this package can
+# make for the person installing it.
+MYOPTIONS="
+    cover    [[ description = [ Fetch album covers over the network through libcurl ] ]]
+    desktop  [[ description = [ Thumbnail .desktop files using their icon ] ]]
+    epub     [[ description = [ Thumbnail EPUB books through libgepub ] ]]
+    ffmpeg   [[ description = [ Thumbnail video through ffmpegthumbnailer ] ]]
+    font     [[ description = [ Thumbnail fonts through FreeType ] ]]
+    gstreamer [[ description = [ Thumbnail video through GStreamer ] ]]
+    jpeg     [[ description = [ Thumbnail JPEG images, including embedded previews ] ]]
+    odf      [[ description = [ Thumbnail OpenDocument files through libgsf ] ]]
+    pixbuf   [[ description = [ Thumbnail every format gdk-pixbuf can load ] ]]
+    poppler  [[ description = [ Thumbnail PDF and PostScript through Poppler ] ]]
+    raw      [[ description = [ Thumbnail camera raw images through libopenraw ] ]]
+    xdg-cache [[ description = [ Read thumbnails other applications have already cached ] ]]
+"
+
+# gdk-pixbuf is listed unconditionally: every plugin above checks for it, so
+# any selection other than none needs it, and the framework itself is useless
+# without at least one plugin.
+DEPENDENCIES+="
+    build+run:
+        dev-libs/glib:2[>=2.72.0]
+        x11-libs/gdk-pixbuf[>=2.42.8]
+        xfce-base/libxfce4util[>=4.17.1]
+        cover? ( net-misc/curl[>=7.32.0] )
+        epub? ( dev-libs/libgepub[>=0.6.0] )
+        ffmpeg? ( media-video/ffmpegthumbnailer )
+        font? ( media-libs/freetype:2 )
+        gstreamer? (
+            media-libs/gstreamer:1.0
+            media-plugins/gst-plugins-base:1.0
+        )
+        jpeg? ( media-libs/libjpeg-turbo )
+        odf? ( office-libs/libgsf[>=1.14.9] )
+        poppler? ( app-text/poppler[>=0.12.0][glib] )
+        raw? ( media-libs/libopenraw[>=0.0.4] )
+"
+
+DEFAULT_SRC_CONFIGURE_OPTION_ENABLES=(
+    'cover cover-thumbnailer'
+    'desktop desktop-thumbnailer'
+    'epub gepub-thumbnailer'
+    'ffmpeg ffmpeg-thumbnailer'
+    'font font-thumbnailer'
+    'gstreamer gstreamer-thumbnailer'
+    'jpeg jpeg-thumbnailer'
+    'odf odf-thumbnailer'
+    'pixbuf pixbuf-thumbnailer'
+    'poppler poppler-thumbnailer'
+    'raw raw-thumbnailer'
+    'xdg-cache xdg-cache'
+)

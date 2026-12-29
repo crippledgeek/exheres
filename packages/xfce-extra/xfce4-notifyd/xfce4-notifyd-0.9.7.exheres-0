@@ -1,0 +1,68 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xfce-4-20-meson [ module=apps ]
+
+SUMMARY="Notification daemon and panel plugin for the Xfce desktop"
+HOMEPAGE="https://docs.xfce.org/apps/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS="
+    X
+    dbus-start-daemon [[ description = [ Let D-Bus activate the daemon on demand ] ]]
+    sound             [[ description = [ Play a sound with a notification through libcanberra ] ]]
+    systemd           [[ description = [ Install a systemd user service for the daemon ] ]]
+    wayland           [[ description = [ Wayland backend, through gtk-layer-shell ] ]]
+    xdg-autostart     [[ description = [ Install the XDG autostart entry for the daemon ] ]]
+"
+
+DEPENDENCIES+="
+    build+run:
+        dev-db/sqlite[>=3.34]
+        dev-libs/glib:2[>=2.68.0]
+        x11-libs/gtk+:3[>=3.22.0][X?][wayland?]
+        x11-libs/libnotify[>=0.7.0]
+        xfce-base/xfce4-panel[>=4.18.0]
+        xfce-base/libxfce4ui[>=4.18.0]
+        xfce-base/libxfce4util[>=4.18.0]
+        xfce-base/xfconf[>=4.18.0]
+        X? ( x11-libs/libX11[>=1.6.7] )
+        sound? ( media-libs/libcanberra[>=0.30] )
+        wayland? ( wayland-libs/gtk-layer-shell[>=0.7.0] )
+"
+
+# This release ships both autotools and Meson. Meson is upstream's direction,
+# so it is built the same way as the components that ship nothing else.
+#
+# The Wayland path here is gtk-layer-shell plus the gdk-wayland backend, which
+# comes through gtk+:3[wayland]; it does not need wlr-protocols, unlike
+# xfce4-screenshooter. tests is upstream's own suite.
+#
+# dbus-start-daemon and xdg-autostart both default true upstream and were
+# previously inherited silently. They are real choices about how the daemon
+# starts, so they are exposed; note that Exherbo options default off, so the
+# matching options.conf.d entry is what keeps the current behaviour.
+# The systemd user service directory must be stated. Meson defaults it to
+# ${prefix}/lib/systemd/user, which is a bare /usr/lib path, and on this
+# layout /usr/lib is a symlink into the exhost target tree, so the merge
+# sanity check refuses the image. The value is the one arbor's
+# systemd-service.exlib exports as SYSTEMDUSERUNITDIR; it is written out here
+# rather than required, because that exlib exports phases of its own and this
+# package needs nothing from it but the path.
+MESON_SRC_CONFIGURE_PARAMS=(
+    -Dtests=false
+    -Dsystemd-user-service-dir=/usr/$(exhost --target)/lib/systemd/user
+)
+
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    'X x11'
+    'sound sound'
+    systemd
+    'wayland wayland'
+)
+
+MESON_SRC_CONFIGURE_OPTION_SWITCHES=(
+    dbus-start-daemon
+    xdg-autostart
+)

@@ -1,0 +1,122 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+# Based on xfwm4-4.18.0.exheres-0 from the ::xfce repository, which is:
+#     Copyright 2008, 2009 Ingmar Vanhassel <ingmar@exherbo.org>
+#     Copyright 2015 Kylie McClain <somasis@exherbo.org>
+#     Based in part upon 'xfwm4-4.4.2.ebuild' from Gentoo, which is:
+#         Copyright 1999-2008 Gentoo Foundation.
+#
+# xfwm4 4.20.1 is the first package in the 4.20 set to leave autotools. It ships
+# meson.build and meson_options.txt and carries no configure.ac. That is also
+# why its tarball is tar.xz where the rest of the set is tar.bz2, since meson
+# dist produces xz. The require order below is load-bearing: meson must come
+# after xfce-4-20 so that meson.exlib's src_prepare is the exported one.
+#
+# Three declarations from the 4.18 exheres are gone. gnome-desktop/libwnck is
+# replaced by xfce-base/libxfce4windowing. sys-apps/dbus is not referenced by
+# 4.20's build definition at all. The debug option is dropped because 4.20 has
+# no debug switch of its own; meson's buildtype covers it.
+
+require xfce-4-20 [ suffix=tar.xz ]
+require meson
+
+SUMMARY="Xfce window manager"
+HOMEPAGE="https://docs.xfce.org/xfce/${PN}/start"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+
+# Three options stay fixed, and each for a different reason.
+#
+# x11 is the window manager. With -Dx11=disabled upstream builds only the
+# settings dialogs, themes and icons, and there is no wayland backend here to
+# take its place, so the option would offer a build that is not this package.
+# Same reasoning as xorg in x11-server/xlibre-server.
+#
+# xpresent is a genuine upstream feature with no provider: it needs
+# x11-libs/libXpresent, which Exherbo does not package. Gentoo exposes it and
+# defaults it on, because they do package it. Offering an option that cannot
+# be built is worse than not offering it, so it stays disabled until the
+# library exists.
+#
+# helper-path-prefix is a packaging decision, not a feature.
+#
+# Everything else upstream offers is exposed. Note that Gentoo takes the
+# narrower view on four of these: their 4.20.0 ebuild hardcodes --enable-randr,
+# --enable-render, --enable-xi2 and --enable-xsync and exposes only opengl
+# (their name for epoxy), startup-notification, xcomposite and xpresent. They
+# are reasonable defaults rather than reasonable constraints, and this
+# repository leaves the selection to whoever syncs it.
+#
+# WARNING for anyone configuring this package: epoxy, randr, render, xres and
+# xsync were previously hardcoded on and now default off, as every Exherbo
+# option does. A window manager built without them loses sync to vblank,
+# monitor hotplug, the Render compositing path, client resource reporting and
+# frame synchronisation respectively. Enable the ones you want.
+MYOPTIONS="
+    epoxy [[ description = [ GL pointer management through libepoxy, needed for sync to vblank ] ]]
+    poswin [[ description = [ Show a position and size window while moving or resizing ] ]]
+    randr [[ description = [ Monitor configuration and hotplug through the XRandR extension ] ]]
+    render [[ description = [ Support for the X Render extension ] ]]
+    startup-notification [[ description = [ Support for the Startup Notification protocol ] ]]
+    xcomposite [[ description = [ Built-in compositor ] ]]
+    xi2 [[ description = [ Support for the X Input 2 extension ] ]]
+    xres [[ description = [ Client resource reporting through the XRes library ] ]]
+    xsync [[ description = [ Frame synchronisation through the XSync extension ] ]]
+    ( linguas: am ar ast be be@tarask bg bn ca cs da de el en_AU en_CA en_GB eo es et eu fa_IR fi
+               fr gl he hr hu hy_AM hye id ie is it ja ka kk ko ku la lo lt lv ms nb nl nn oc pa
+               pl pt pt_BR ro ru si sk sl sq sr sv te th tr ug uk ur ur_PK vec vi zh_CN zh_HK
+               zh_TW )
+"
+
+# settings-dialogs/xfwm4.gresource.xml carries monitor-icon.svg with
+# preprocess="to-pixdata", so glib-compile-resources has to decode an SVG at
+# build time and needs a gdk-pixbuf SVG loader to do it. Upstream's meson.build
+# does not declare this, because it is a property of the host's pixbuf loader
+# set rather than of the build definition. It is build-only: the pixdata is
+# baked into the binary and nothing loads an SVG at runtime.
+DEPENDENCIES="
+    build:
+        gnome-desktop/librsvg:2
+    build+run:
+        dev-libs/glib:2[>=2.80.0]
+        x11-libs/gtk+:3[>=3.24.41]
+        x11-libs/libX11[>=1.8.7]
+        x11-libs/libXext[>=1.3.4]
+        x11-libs/libXinerama[>=1.1.4]
+        xfce-base/libxfce4ui[>=4.20.0]
+        xfce-base/libxfce4util[>=4.20.0]
+        xfce-base/libxfce4windowing[>=4.20.6]
+        xfce-base/xfconf[>=4.20.0]
+        epoxy? ( dev-libs/libepoxy[>=1.5.10] )
+        randr? ( x11-libs/libXrandr[>=1.5.2] )
+        render? ( x11-libs/libXrender[>=0.9.10] )
+        startup-notification? ( x11-libs/startup-notification[>=0.12] )
+        xi2? ( x11-libs/libXi[>=1.8.1] )
+        xres? ( x11-libs/libXres[>=1.2.1] )
+        xcomposite? (
+            x11-libs/libXcomposite[>=0.4.5]
+            x11-libs/libXdamage[>=1.1.6]
+            x11-libs/libXfixes[>=6.0.0]
+        )
+"
+
+MESON_SRC_CONFIGURE_PARAMS=(
+    -Dx11=enabled
+    -Dxpresent=disabled
+)
+
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    epoxy
+    randr
+    render
+    'startup-notification'
+    'xcomposite compositor'
+    xi2
+    xres
+    xsync
+)
+
+MESON_SRC_CONFIGURE_OPTION_SWITCHES=(
+    poswin
+)

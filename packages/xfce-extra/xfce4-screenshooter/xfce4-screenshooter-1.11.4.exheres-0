@@ -1,0 +1,43 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xfce-4-20-meson [ module=apps suffix=tar.xz ]
+
+SUMMARY="Screenshot application and panel plugin for the Xfce desktop"
+HOMEPAGE="https://docs.xfce.org/apps/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS="
+    X
+    xfixes [[ description = [ Include the mouse pointer in screenshots, X11 only ] ]]
+"
+
+DEPENDENCIES+="
+    build+run:
+        dev-libs/glib:2[>=2.66.0]
+        x11-libs/gtk+:3[>=3.24.0][X?]
+        xfce-base/exo[>=4.18.0]
+        xfce-base/xfce4-panel[>=4.18.0]
+        xfce-base/libxfce4ui[>=4.18.0]
+        xfce-base/libxfce4util[>=4.18.0]
+        xfce-base/xfconf[>=4.18.0]
+        X? (
+            x11-libs/libX11[>=1.6.7]
+            x11-libs/libXext[>=1.0.0]
+            x11-libs/libXi[>=1.7.8]
+        )
+        xfixes? ( x11-libs/libXfixes[>=4.0.0] )
+"
+
+# The Wayland path needs wlr-protocols, which is not packaged for Exherbo at
+# all. Until it is, offering a wayland option would offer something that
+# cannot be built, so it is disabled here rather than exposed.
+MESON_SRC_CONFIGURE_PARAMS=(
+    -Dwayland=disabled
+)
+
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    'X x11'
+    xfixes
+)

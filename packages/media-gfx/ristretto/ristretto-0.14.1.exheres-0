@@ -1,0 +1,33 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xfce-4-20-meson [ module=apps suffix=tar.xz ]
+
+SUMMARY="Fast and lightweight image viewer for the Xfce desktop"
+HOMEPAGE="https://docs.xfce.org/apps/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64 ~x86"
+MYOPTIONS="X"
+
+DEPENDENCIES+="
+    build+run:
+        dev-libs/glib:2[>=2.66.0]
+        media-libs/libexif[>=0.6.0]
+        x11-libs/cairo[>=1.10.0]
+        x11-libs/gtk+:3[>=3.24.0][X?]
+        xfce-base/exo[>=4.18.0]
+        xfce-base/libxfce4ui[>=4.18.0]
+        xfce-base/libxfce4util[>=4.18.0]
+        xfce-base/libxfce4windowing[>=4.20.0]
+        xfce-base/xfconf[>=4.18.0]
+        X? ( x11-libs/libX11[>=1.6.7] )
+"
+
+# service-name-prefix replaces org.freedesktop.thumbnails as the D-Bus name
+# prefix ristretto uses to reach Tumbler. Changing it only makes sense when a
+# differently-named thumbnailer is installed alongside, which is a packaging
+# decision rather than a user choice, so it is left at upstream's empty default.
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    'X libx11'
+)
