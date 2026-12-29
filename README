@@ -142,7 +142,8 @@ net-im/discord-bin-1.0.177
 	--no-sandbox is not the fix for that abort.
 
 	Departures from Gentoo's net-im/discord, which the exheres is based
-	on. chrome-sandbox is not setuid, where Gentoo sets it 4755. The
+	on. chrome-sandbox is not setuid, where Gentoo makes it root-owned
+	and 4711. The
 	seccomp switch is inverted to disable_seccomp, because exheres
 	options default off and Gentoo's +seccomp would otherwise mean the
 	sandbox is disabled unless asked for. libvulkan.so.1 and
@@ -155,10 +156,15 @@ net-im/discord-bin-1.0.177
 	udev dependency at all. The desktop entry adds a MimeType line for
 	the discord:// scheme, a Comment and a GenericName. Gentoo's
 	pkg_postinst advice is not carried over; different advice replaces it,
-	covering the sandbox and the pin, and the emoji font Gentoo
-	recommends is a suggestion: dependency here instead.
+	covering the sandbox and the pin. Of the three things Gentoo
+	recommends there, the emoji font is a suggestion: dependency here
+	instead; the sound server is dropped deliberately, because
+	sys-sound/alsa-lib is already a run dependency and anything beyond it
+	is a property of the desktop rather than of Discord; and the KWin
+	screencast note has no analogue, because the masters carry no
+	kde-plasma.
 
-	Three of Gentoo's steps are dropped with no replacement.
+	Gentoo steps dropped with no replacement.
 	chromium_remove_language_paks trims the locale files to the user's
 	L10N; all of them are installed here, about 55 files, and no linguas
 	option is offered. python_fix_shebang is dropped, so the update
@@ -166,8 +172,9 @@ net-im/discord-bin-1.0.177
 	slot the dependency matched. CONFIG_CHECK="~USER_NS" is dropped
 	because the masters carry no linux-info equivalent, only
 	kernel_check_version_string and kernel_version_at_least in arbor's
-	kernel.exlib; so nothing verifies at build time the kernel setting
-	the sandbox paragraph above depends on.
+	kernel.exlib. chromium_suid_sandbox_check_kernel_config, a separate
+	call, is dropped for the same reason. So nothing verifies at build
+	time the kernel setting the sandbox paragraph above depends on.
 
 	The downloads carry no Manifest. Neither does any other package in
 	this repository, nor net-www/google-chrome-bin in ::desktop.
@@ -227,7 +234,9 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	driver and creates a second screen; a single-screen session needs an
 	xorg.conf pinning the nvidia driver.
 
-	discord-bin resolves, builds and installs, pulling in 17 packages
+	discord-bin resolves, builds and installs, rebuilt after each change
+	to the build-time checks and the figures below taken from the last of
+	those builds, pulling in 17 packages
 	with no errors. /opt/discord holds the application tree and all nine
 	bootstrap zips, 115 MB of them, and the launcher is at
 	/usr/bin/discord with EBUILD_SECCOMP=true. ldd reports no missing
@@ -243,6 +252,10 @@ Not verified:
 	suspend path, neither of which has been reached on this machine.
 
 	Nothing is tested on any other card, architecture or kernel.
+
+	The build exercised the default options only, so appindicator and
+	wayland are both off. That leaves the dosym into the host-triple
+	library directory and the two launcher substitutions never run.
 
 	Discord has never been launched from this package. Nothing here
 	establishes that the application starts, that it reads the nine

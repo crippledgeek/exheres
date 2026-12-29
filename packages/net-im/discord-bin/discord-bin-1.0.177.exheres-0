@@ -63,6 +63,7 @@ DEPENDENCIES="
     build:
         app-arch/brotli
         app-arch/zip
+        dev-lang/python:*[>=3.6]
     run:
         dev-lang/python:*[>=3.6]
         dev-libs/at-spi2-core[>=2.46.0]
@@ -126,16 +127,34 @@ discord_repackage_module() {
     edo rm -rf "${scratch}"
     edo mkdir "${scratch}"
 
-    edo brotli -d "${FETCHEDDIR}"/${PNV}-${m}.distro -o "${TEMP}"/${m}.tar
+    edo brotli -d -f "${FETCHEDDIR}"/${PNV}-${m}.distro -o "${TEMP}"/${m}.tar
     edo tar xf "${TEMP}"/${m}.tar -C "${scratch}" --no-same-owner --no-same-permissions
     edo rm "${TEMP}"/${m}.tar
 
     [[ -d ${scratch}/files ]] || die "${m} archive does not contain files/"
 
-    # No -y, which matches Gentoo's recipe. Exactly one archive carries a
-    # symlink, discord_voice, and it is an npm .bin shim for a grpc code
-    # generator the application does not invoke; storing it as a link rather
-    # than its contents would rely on the first-run extractor recreating it.
+    # zip follows symlinks and exits 0 either way, so a link out of the module
+    # would bake the build host's copy of that file into a shipped zip, and a
+    # dangling one would be dropped without a word. At this version only
+    # discord_voice carries a link, an npm .bin shim whose target sits in the
+    # same archive; this keeps it that way instead of trusting the next bump.
+    # Both sides are canonicalised before comparison: paludis composes its
+    # paths with a doubled slash, which readlink -f collapses, so comparing a
+    # resolved target against an unresolved prefix never matches.
+    local root link target
+    root=$(readlink -f "${scratch}"/files) || die "${m}: cannot resolve the module root"
+    while read -r link ; do
+        [[ -n ${link} ]] || continue
+        [[ -e ${link} ]] \
+            || die "${m}: dangling symlink, which zip would silently drop: $(readlink "${link}")"
+        target=$(readlink -f "${link}") || die "${m}: cannot resolve ${link}"
+        [[ ${target} == "${root}"/* ]] \
+            || die "${m}: symlink leaves the module: $(readlink "${link}") -> ${target}"
+    done < <(find "${scratch}"/files -type l)
+
+    # No -y, which matches Gentoo's recipe: the shim dereferences to a working
+    # copy, where storing it as a link would rely on Discord's first-run
+    # extractor recreating it.
     edo pushd "${scratch}"/files
     edo zip -rq "${scratch}"/${m}.zip .
     edo popd
@@ -147,28 +166,69 @@ discord_repackage_module() {
 src_unpack() {
     # Upstream ships an auto-updater rather than the application, so fetch the
     # same archives it would and assemble them here instead.
-    edo brotli -d "${FETCHEDDIR}"/${PNV}.distro -o "${TEMP}"/${PNV}.tar
+    edo brotli -d -f "${FETCHEDDIR}"/${PNV}.distro -o "${TEMP}"/${PNV}.tar
     edo tar xf "${TEMP}"/${PNV}.tar -C "${WORKBASE}" --no-same-owner --no-same-permissions
     edo rm "${TEMP}"/${PNV}.tar
     edo mv "${WORKBASE}"/files "${WORK}"
+
+    # Ours declares every bundled module present; upstream's ships its six at
+    # version zero, which is what makes the application fetch them. Checked
+    # here, before the modules are repackaged, so a mismatch costs a moment
+    # rather than nine extractions. The upstream manifest in the base archive
+    # is the authoritative module list, so a module added upstream that this
+    # package does not bundle fails the build rather than being fetched at
+    # runtime. Validated by parsing rather than by grep, because an unparseable
+    # manifest, or one whose entries have been nested inside another object, is
+    # the same thing to the application as an absent one.
+    edo python3 -I - "${FILES}"/manifest.json \
+        "${WORK}"/resources/bootstrap/manifest.json "${DISCORD_MODULES[@]}" <<'MANIFEST_CHECK'
+import json, sys
+
+def no_duplicates(pairs):
+    seen = {}
+    for key, value in pairs:
+        if key in seen:
+            raise ValueError("duplicate key %r" % key)
+        seen[key] = value
+    return seen
+
+def load(path):
+    try:
+        with open(path) as handle:
+            data = json.load(handle, object_pairs_hook=no_duplicates)
+    except (OSError, ValueError) as error:
+        sys.exit("%s: %s" % (path, error))
+    if not isinstance(data, dict):
+        sys.exit("%s: expected a JSON object, got %s" % (path, type(data).__name__))
+    return data
+
+def present(value):
+    # bool is a subclass of int, so true would otherwise compare equal to 1.
+    return isinstance(value, int) and not isinstance(value, bool) and value == 1
+
+ours_path, upstream_path, bundled = sys.argv[1], sys.argv[2], set(sys.argv[3:])
+ours = load(ours_path)
+
+absent = sorted(k for k, v in ours.items() if not present(v))
+if absent:
+    sys.exit("%s: not declared present at version 1: %s"
+             % (ours_path, ", ".join("%s=%r" % (k, ours[k]) for k in absent)))
+
+missing, unexpected = sorted(bundled - set(ours)), sorted(set(ours) - bundled)
+if missing or unexpected:
+    sys.exit("%s does not match DISCORD_MODULES: missing [%s], unexpected [%s]"
+             % (ours_path, ", ".join(missing), ", ".join(unexpected)))
+
+unbundled = sorted(set(load(upstream_path)) - set(ours))
+if unbundled:
+    sys.exit("upstream declares modules this package does not bundle, so the "
+             "application would fetch them at runtime: %s" % ", ".join(unbundled))
+MANIFEST_CHECK
 
     local m
     for m in "${DISCORD_MODULES[@]}" ; do
         discord_repackage_module "${m}"
     done
-
-    # Ours declares every bundled module as present; upstream's lists six at
-    # version zero, which is what makes the application fetch them. If the two
-    # ever disagree the application fetches the difference at runtime, which is
-    # the one thing this package exists to prevent, so fail the build instead.
-    # Compares the version values too, not just the names: a module listed at
-    # version zero is exactly what makes the application fetch it.
-    local declared bundled
-    declared=$(grep -oE '"discord_[a-z0-9_]+"[[:space:]]*:[[:space:]]*[0-9]+' \
-        "${FILES}"/manifest.json | tr -d '" ' | tr ':' ' ' | sort)
-    bundled=$(printf '%s 1\n' "${DISCORD_MODULES[@]}" | sort)
-    [[ ${declared} == "${bundled}" ]] \
-        || die "files/manifest.json does not declare the ${#DISCORD_MODULES[@]} bundled modules at version 1"
 
     edo cp "${FILES}"/manifest.json "${WORK}"/resources/bootstrap/manifest.json
 }
