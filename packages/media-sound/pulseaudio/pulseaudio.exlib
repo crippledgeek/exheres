@@ -171,8 +171,8 @@ DEPENDENCIES="
     recommendation:
         daemon? ( sys-sound/alsa-plugins[pulseaudio] )
     suggestion:
+        media-sound/pavucontrol [[ description = [ GTK volume mixer; it is a libpulse client, so it is equally useful against pipewire-pulse with client-only ] ]]
         daemon? (
-            media-sound/pavucontrol [[ description = [ Provides a simple GTK based volume mixer tool ] ]]
             sys-sound/oss [[ description = [ Provides an alternative sound architecture instead of ALSA ] ]]
             sound-themes/sound-theme-freedesktop [[ description = [ Sample PulseAudio event sounds mentioned in default.pa ] ]]
         )
