@@ -134,6 +134,19 @@ Clone it, then write /etc/paludis/repositories/crippledgeek.conf:
 	format = e
 	location = /path/to/clone
 
+To sync it from GitHub rather than keeping a local clone, name a branch
+or a tag. The git syncer resets to origin/master on an update when
+neither is given, while a fresh clone takes the default branch, which
+is develop. An unpinned configuration therefore gives one tree on the
+first sync and a different one on every sync after it:
+
+	format = e
+	location = /path/to/clone
+	sync = git+https://github.com/crippledgeek/exheres.git
+	sync_options = --branch=master
+
+Use --revision=v0.2.0 in place of --branch to pin to a released tag.
+
 
 Status
 ------
