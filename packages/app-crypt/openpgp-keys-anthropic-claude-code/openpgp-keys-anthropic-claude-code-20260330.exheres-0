@@ -20,6 +20,29 @@ HOMEPAGE="https://code.claude.com/docs/en/setup"
 
 # Versioned by the key's own creation date, 2026-03-30, which is Gentoo's
 # convention for these packages and the only date the key itself carries.
+#
+# WHY UPSTREAM'S URL AND NOT A BY-FINGERPRINT ONE. Gentoo's sec-keys packages
+# put the fingerprint in the URL where the source allows it, either
+# keys.openpgp.org/vks/v1/by-fingerprint/<fpr> or keybase's
+# ?fingerprint=<fpr>, so the request constrains the response and a reviewer
+# reads the fingerprint in the diff. That does not work for this key.
+# keys.openpgp.org does hold it, 854 bytes at HTTP 200 on 2026-12-30, but
+# serves it stripped of user ids, and a show-only import of that copy reports
+# no usable primary key. GnuPG needs the uids, which is the failure Gentoo's
+# own guide warns about. So the fetch is from Anthropic and the assertion in
+# src_install carries the weight the URL cannot.
+#
+# For the record, Gentoo asserts nothing at build time here: the eclass
+# documents that it provides no way to verify an installed key's authenticity
+# and leaves it to the maintainer, and sec-keys/openpgp-keys-python-20260805
+# concatenates six fetched files and installs them unchecked. This package is
+# deliberately stricter. Note the corollary for any future multi-key package:
+# the one-primary-key assertion below is right only because this file holds
+# one key, and the general form is to assert the whole expected set.
+#
+# The re-export src_install installs is byte-identical to the file this URL
+# serves, same sha256 bd70a5e4..., checked 2026-12-30. It only diverges if
+# the fetched file ever carries anything beyond the asserted key.
 DOWNLOADS="https://downloads.claude.ai/keys/claude-code.asc -> ${PNV}.asc"
 
 LICENCES="all-rights-reserved"
