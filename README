@@ -237,8 +237,9 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 
 	discord-bin resolves, builds and installs, rebuilt after each change
 	to the build-time checks and the figures below taken from the last of
-	those builds, pulling in 17 packages
-	with no errors. /opt/discord holds the application tree and all nine
+	those builds, pulling in 17 packages with no errors on a system where
+	media-sound/pulseaudio was already installed; a fresh install pulls
+	that as well. /opt/discord holds the application tree and all nine
 	bootstrap zips, 115 MB of them, and the launcher is at
 	/usr/bin/discord with EBUILD_SECCOMP=true. ldd reports no missing
 	libraries against the Discord binary. The icon and desktop entry
