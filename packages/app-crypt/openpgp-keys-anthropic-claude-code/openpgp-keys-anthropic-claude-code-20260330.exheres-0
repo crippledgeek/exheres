@@ -29,7 +29,7 @@ MYOPTIONS=""
 
 DEPENDENCIES="
     build:
-        app-crypt/gnupg [[ description = [ Reads the fingerprint back for the assertion in src_install ] ]]
+        app-crypt/gnupg[>=2.1.23] [[ description = [ Reads the key back for the assertions in src_install; --import-options show-only needs 2.1.23 ] ]]
 "
 
 # The fingerprint Anthropic documents, and the whole reason this package
@@ -38,7 +38,7 @@ CLAUDE_CODE_KEY_FINGERPRINT="31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
 
 # Nothing is unpacked, so the default ${WORKBASE}/${PNV} would not exist and
 # the phase would die on a cd into it.
-WORK=${WORKBASE}
+WORK="${WORKBASE}"
 
 src_unpack() {
     # A bare .asc is not an archive. Installed straight from FETCHEDDIR.
@@ -51,15 +51,39 @@ src_install() {
     # once, but only the fingerprint says those bytes are Anthropic's key. If
     # upstream ever rotates, this fails the build loudly instead of quietly
     # installing a different key that everything downstream would then trust.
-    local gnupghome="${TEMP}"/gnupg fp
-    edo mkdir -m 700 -p "${gnupghome}"
-    fp=$(gpg --homedir "${gnupghome}" --batch --with-colons \
-            --import-options show-only --import "${FETCHEDDIR}"/${PNV}.asc 2>/dev/null \
+    local gnupghome="${TEMP}"/gnupg fp pubs
+    edo mkdir -p "${gnupghome}"
+    edo chmod 700 "${gnupghome}"
+
+    # Count the primary keys BEFORE trusting any fingerprint. Reading the first
+    # fpr record alone would certify the first key in the file while the whole
+    # file got installed, so a file carrying Anthropic's key followed by
+    # anyone else's would pass the assertion and install both.
+    pubs=$(gpg --homedir "${gnupghome}" --batch --no-autostart --with-colons \
+            --import-options show-only --import "${FETCHEDDIR}"/${PNV}.asc \
+            | grep -c '^pub:')
+    [[ ${pubs} == 1 ]] \
+        || die "expected exactly one primary key in the key file, found ${pubs}"
+
+    fp=$(gpg --homedir "${gnupghome}" --batch --no-autostart --with-colons \
+            --import-options show-only --import "${FETCHEDDIR}"/${PNV}.asc \
             | awk -F: '/^fpr:/ { print $10 ; exit }')
     [[ -n ${fp} ]] || die "could not read a fingerprint out of the key"
     [[ ${fp} == "${CLAUDE_CODE_KEY_FINGERPRINT}" ]] \
         || die "key fingerprint is ${fp}, expected ${CLAUDE_CODE_KEY_FINGERPRINT}"
 
+    # Install a re-export of the asserted key rather than the bytes fetched, so
+    # what lands on disk is by construction the one key the assertion passed
+    # on, carrying nothing that rode along with it.
+    edo gpg --homedir "${gnupghome}" --batch --no-autostart \
+        --import "${FETCHEDDIR}"/${PNV}.asc
+    edo gpg --homedir "${gnupghome}" --batch --no-autostart --armor \
+        --output "${TEMP}"/anthropic-claude-code.asc \
+        --export "${CLAUDE_CODE_KEY_FINGERPRINT}"
+    [[ -s ${TEMP}/anthropic-claude-code.asc ]] || die "the re-export is empty"
+
+    # doins, never newins: new* stages through ${TEMP}/<newname> and rm -rf's
+    # it first, which would destroy the re-export written just above.
     insinto /usr/share/openpgp-keys
-    newins "${FETCHEDDIR}"/${PNV}.asc anthropic-claude-code.asc
+    doins "${TEMP}"/anthropic-claude-code.asc
 }
