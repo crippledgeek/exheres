@@ -354,6 +354,64 @@ app-virtualization/edk2-ovmf-202611
 	PCDs and edk2's AutoGen does not reliably invalidate every module when
 	only a -D macro changes, so a reused tree could leave 4 MB layout values
 	inside an image whose total size still came out right.
+dev-util/claude-desktop-20.10192.1
+
+	Anthropic's desktop application for Claude, repackaged from the
+	official Linux .deb. Upstream publishes no sources, so this is a
+	prebuilt Electron tree in the same shape as net-www/google-chrome-bin:
+	unpack the .deb, unpack data.tar.xz, install the tree under /opt.
+
+	The cost is 672 MB installed. Chromium and everything else bundled in
+	that tree is tracked by no other package on the system, so a fix for
+	any of it reaches the machine only when this package is bumped.
+
+	Two things upstream's .deb does that this does not. Its postinst
+	registers an apt repository, a signing key and an unattended-upgrades
+	snippet, so that a direct download becomes apt-managed. Extraction
+	never runs postinst and none of those files are in the archive, so
+	nothing here touches another package manager. The same postinst also
+	writes an unconfined AppArmor profile, registers a GNOME Shell search
+	provider and claims three MIME types, none of it reproduced here.
+
+	chrome-sandbox ships setuid root in the archive, and Gentoo's ebuild
+	sets 4711 on it. This package installs it 0755 through doexe, as
+	net-im/discord-bin and net-www/google-chrome-bin both do, because
+	Exherbo uses the kernel user-namespace sandbox and Chromium aborts
+	rather than running unsandboxed where that is unavailable.
+	src_install asserts the mode afterwards: it is the one mode here that
+	can be wrong without the build failing, and the failure would be a
+	setuid-root Chromium.
+
+	What is an option and what is not was decided by readelf rather than
+	by upstream's control file, and it moves in both directions. libasound
+	and libcups are in the binary's NEEDED set, so audio and printing are
+	unconditional even though Debian only recommends them. libnotify,
+	libsecret, libXtst and PipeWire are absent from it, although Debian
+	lists all four under Depends, so those are options. Seven options in
+	all, and all seven default off, because a third-party repository
+	cannot set an option default, so turn them on in options.conf.
+
+	At the defaults it resolves to one package and 189 MiB. With every
+	option enabled it is thirteen: the portal brings GStreamer,
+	gst-plugins-base, eclectic-gstreamer, orc, fuse, json-glib and
+	bubblewrap with it, and appindicator brings graphviz and vala as build
+	dependencies.
+
+	Cowork is not offered. It needs qemu, virtiofsd and an EDK2/OVMF
+	firmware image. ovmf and edk2 are packaged in no Exherbo repository at
+	all, and qemu and virtiofsd only in ::virtualization and ::mixi,
+	neither of which is a master here.
+
+	~/.claude is shared with dev-util/claude-code-bin, so signing into
+	this application can change the command-line tool's login state.
+
+	The Manifest is hand-written, for the reason given under
+	claude-code-bin above. There is no git tag and no release index: the
+	version comes from the apt Packages index under
+	dists/stable/main/binary-<arch>, and it has to be confirmed against
+	the .deb's last-modified header, because upstream moved from a 1.x
+	series to a 20.x one during 2026 and a naive sort across that change
+	is not trustworthy.
 
 Requirements
 ------------
@@ -469,6 +527,12 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	the artifact claude-code-bin fetches.
 
 Not verified:
+
+	claude-desktop has not been built or installed here. Its metadata
+	generates, its dependencies resolve both at the defaults and with
+	every option enabled, and the downloads for both architectures were
+	checked against the sha256 the apt index publishes, but nothing has
+	been run.
 
 	The three Arch patches apply cleanly but their effects have not been
 	exercised here; 0002 concerns a hardware cursor crash and 0005 a
