@@ -57,7 +57,7 @@ src_install() {
             --import-options show-only --import "${FETCHEDDIR}"/${PNV}.asc 2>/dev/null \
             | awk -F: '/^fpr:/ { print $10 ; exit }')
     [[ -n ${fp} ]] || die "could not read a fingerprint out of the key"
-    [[ ${fp} == ${CLAUDE_CODE_KEY_FINGERPRINT} ]] \
+    [[ ${fp} == "${CLAUDE_CODE_KEY_FINGERPRINT}" ]] \
         || die "key fingerprint is ${fp}, expected ${CLAUDE_CODE_KEY_FINGERPRINT}"
 
     insinto /usr/share/openpgp-keys
