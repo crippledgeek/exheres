@@ -1,0 +1,270 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+# Based in part upon 'discord-1.0.168.ebuild' from Gentoo, which is:
+#     Copyright 1999-2026 Gentoo Authors
+# Based in part upon 'google-chrome-bin-159.0.8154.112.exheres-0' from ::desktop, which is:
+#     Copyright 2017-2018 Rasmus Thomsen <cogitri@exherbo.org>
+
+require freedesktop-desktop gtk-icon-cache
+
+SUMMARY="All-in-one voice and text chat for gamers"
+DESCRIPTION="
+Upstream distributes only a launcher that downloads the application at first
+run and keeps updating it outside the package manager. This package instead
+fetches the same archives that launcher would, pins them at ${PV}, and installs
+the Node modules into resources/standalone_modules, which is where Discord
+resolves them from when its updater is disabled. Nothing is downloaded at
+runtime. Security fixes for the bundled Chromium and ffmpeg reach this system
+only when this package is bumped.
+"
+HOMEPAGE="https://discord.com"
+
+MY_BASE="https://stable.dl2.discordapp.net/distro/app/stable/linux/x64/${PV}"
+UPDATE_DISABLER_COMMIT="2f26748a667045d26bc19841f1a731b4be7a7514"
+
+DISCORD_MODULES=(
+    discord_desktop_core
+    discord_erlpack
+    discord_spellcheck
+    discord_utils
+    discord_voice
+    discord_zstd
+    discord_rpc
+    discord_game_utils
+    discord_krisp
+)
+
+DOWNLOADS="
+    ${MY_BASE}/full.distro -> ${PNV}.distro
+    ${MY_BASE}/discord_desktop_core/1/full.distro -> ${PNV}-discord_desktop_core.distro
+    ${MY_BASE}/discord_erlpack/1/full.distro -> ${PNV}-discord_erlpack.distro
+    ${MY_BASE}/discord_spellcheck/1/full.distro -> ${PNV}-discord_spellcheck.distro
+    ${MY_BASE}/discord_utils/1/full.distro -> ${PNV}-discord_utils.distro
+    ${MY_BASE}/discord_voice/1/full.distro -> ${PNV}-discord_voice.distro
+    ${MY_BASE}/discord_zstd/1/full.distro -> ${PNV}-discord_zstd.distro
+    ${MY_BASE}/discord_rpc/1/full.distro -> ${PNV}-discord_rpc.distro
+    ${MY_BASE}/discord_game_utils/1/full.distro -> ${PNV}-discord_game_utils.distro
+    ${MY_BASE}/discord_krisp/1/full.distro -> ${PNV}-discord_krisp.distro
+    https://github.com/flathub/com.discordapp.Discord/raw/${UPDATE_DISABLER_COMMIT}/disable-breaking-updates.py -> disable-breaking-updates-${UPDATE_DISABLER_COMMIT}.py
+"
+
+LICENCES="all-rights-reserved"
+SLOT="0"
+PLATFORMS="~amd64"
+MYOPTIONS="
+    appindicator [[ description = [ Tray icon through libayatana-appindicator ] ]]
+    disable_seccomp [[ description = [ Turn the seccomp filter sandbox off, for setups where it stops Discord starting ] ]]
+    wayland [[ description = [ Use the Wayland Ozone backend when running under Wayland ] ]]
+    ( providers: eudev systemd ) [[ number-selected = exactly-one ]]
+"
+
+RESTRICT="mirror strip"
+
+DEPENDENCIES="
+    build:
+        app-arch/brotli
+        dev-lang/python:*[>=3.6]
+    run:
+        dev-lang/python:*[>=3.6]
+        dev-libs/at-spi2-core[>=2.46.0]
+        dev-libs/expat
+        dev-libs/glib:2
+        dev-libs/nspr
+        dev-libs/nss
+        media-libs/fontconfig
+        media-sound/pulseaudio [[ description = [ discord_voice links libpulse.so.0 directly; the client library is enough, no daemon is required ] ]]
+        net-print/cups
+        sys-apps/dbus
+        sys-apps/util-linux
+        sys-libs/glibc
+        sys-libs/libgcc:*
+        sys-sound/alsa-lib
+        x11-dri/libdrm
+        x11-dri/mesa
+        x11-libs/cairo
+        x11-libs/gdk-pixbuf:2.0
+        x11-libs/gtk+:3
+        x11-libs/libnotify
+        x11-libs/libX11
+        x11-libs/libxcb
+        x11-libs/libXcomposite
+        x11-libs/libXdamage
+        x11-libs/libXext
+        x11-libs/libXfixes
+        x11-libs/libxkbcommon
+        x11-libs/libXrandr
+        x11-libs/libXScrnSaver
+        x11-libs/libxshmfence
+        x11-libs/pango
+        appindicator? ( dev-libs/libayatana-appindicator )
+        wayland? ( sys-libs/wayland )
+        providers:eudev? ( sys-apps/eudev )
+        providers:systemd? ( sys-apps/systemd )
+    suggestion:
+        fonts/noto-emoji [[
+            description = [ Without a colour emoji font Discord renders every emoji
+                            as an empty box ]
+        ]]
+"
+
+WORK="${WORKBASE}"/Discord
+
+DISCORD_DEST=/opt/discord
+
+pkg_setup() {
+    exdirectory --allow /opt
+}
+
+# Unpack one Node module into resources/standalone_modules. That directory is
+# what Discord adds to Node's module search path when the updater is disabled,
+# so require() resolves each module straight off disk. The DIRECTORY name is
+# what resolution uses: discord_erlpack's own package.json declares no name.
+discord_install_module() {
+    local m=${1}
+    local scratch="${TEMP}"/module-${m}
+
+    # A scratch directory left by an interrupted build would otherwise be
+    # merged into this module, so it is removed rather than reused.
+    edo rm -rf "${scratch}"
+    edo mkdir "${scratch}"
+
+    edo brotli -d -f "${FETCHEDDIR}"/${PNV}-${m}.distro -o "${TEMP}"/${m}.tar
+    edo tar xf "${TEMP}"/${m}.tar -C "${scratch}" --no-same-owner --no-same-permissions
+    edo rm "${TEMP}"/${m}.tar
+
+    [[ -d ${scratch}/files ]] || die "${m} archive does not contain files/"
+
+    edo mv "${scratch}"/files "${WORK}"/resources/standalone_modules/${m}
+    edo rm -r "${scratch}"
+}
+
+src_unpack() {
+    # Upstream ships an auto-updater rather than the application, so fetch the
+    # same archives it would and assemble them here instead.
+    edo brotli -d -f "${FETCHEDDIR}"/${PNV}.distro -o "${TEMP}"/${PNV}.tar
+    edo tar xf "${TEMP}"/${PNV}.tar -C "${WORKBASE}" --no-same-owner --no-same-permissions
+    edo rm "${TEMP}"/${PNV}.tar
+    edo mv "${WORKBASE}"/files "${WORK}"
+
+    edo mkdir "${WORK}"/resources/standalone_modules
+
+    local m
+    for m in "${DISCORD_MODULES[@]}" ; do
+        discord_install_module "${m}"
+    done
+
+    # Discord branches on buildInfo.disableUpdater at startup. True, and it
+    # calls registerLocalModulePaths, which puts resources/standalone_modules
+    # on Node's search path. False, which is what upstream ships, and it
+    # expects its own updater to have installed the modules into the user's
+    # home, then dies on the first require. standaloneModules selects the
+    # directory; localModulesRoot would name an absolute path instead.
+    edo python3 -I - "${WORK}"/resources/build_info.json <<'PATCH_BUILD_INFO'
+import json, sys
+
+path = sys.argv[1]
+with open(path) as handle:
+    info = json.load(handle)
+info["disableUpdater"] = True
+info["standaloneModules"] = True
+with open(path, "w") as handle:
+    json.dump(info, handle, indent=2)
+    handle.write("\n")
+PATCH_BUILD_INFO
+
+    # Assert both halves landed. An unpatched build_info or a missing module
+    # is precisely the failure this replaces, and it is invisible until the
+    # application is launched.
+    for m in "${DISCORD_MODULES[@]}" ; do
+        [[ -f ${WORK}/resources/standalone_modules/${m}/package.json ]] \
+            || die "${m} is not in standalone_modules"
+    done
+    edo grep -q '"disableUpdater": true' "${WORK}"/resources/build_info.json
+    edo grep -q '"standaloneModules": true' "${WORK}"/resources/build_info.json
+}
+
+src_prepare() {
+    default
+
+    edo cp "${FILES}"/launcher.sh "${TEMP}"/discord
+    edo sed -i -e "s:@@DESTDIR@@:${DISCORD_DEST}:g" "${TEMP}"/discord
+
+    if option disable_seccomp ; then
+        edo sed -i -e '/^EBUILD_SECCOMP=/s:true:false:' "${TEMP}"/discord
+    fi
+
+    if option wayland ; then
+        edo sed -i -e '/^EBUILD_WAYLAND=/s:false:true:' "${TEMP}"/discord
+    fi
+}
+
+src_install() {
+    exeinto ${DISCORD_DEST}
+    doexe "${WORK}"/Discord
+    # Installed without the setuid bit, as net-www/google-chrome-bin does.
+    # Exherbo uses the kernel user-namespace sandbox; where that is unavailable
+    # Chromium aborts rather than running unsandboxed, so this fails closed.
+    doexe "${WORK}"/chrome-sandbox
+    # Absent from some upstream releases. Tested for presence, not for the
+    # executable bit, which doexe sets itself.
+    if [[ -e ${WORK}/chrome_crashpad_handler ]] ; then
+        doexe "${WORK}"/chrome_crashpad_handler
+    else
+        elog "chrome_crashpad_handler is absent from this release; Discord runs without a crash handler"
+    fi
+    doexe "${WORK}"/libEGL.so
+    doexe "${WORK}"/libffmpeg.so
+    doexe "${WORK}"/libGLESv2.so
+    doexe "${WORK}"/libvk_swiftshader.so
+    doexe "${WORK}"/libvulkan.so.1
+
+    insinto ${DISCORD_DEST}
+    doins "${WORK}"/chrome_100_percent.pak
+    doins "${WORK}"/chrome_200_percent.pak
+    doins "${WORK}"/resources.pak
+    doins "${WORK}"/icudtl.dat
+    doins "${WORK}"/snapshot_blob.bin
+    doins "${WORK}"/v8_context_snapshot.bin
+    # The loader finds the bundled software driver through this manifest.
+    doins "${WORK}"/vk_swiftshader_icd.json
+    insopts -m0755
+    doins -r "${WORK}"/locales
+    doins -r "${WORK}"/resources
+    insopts -m0644
+
+    exeinto ${DISCORD_DEST}
+    newexe "${FETCHEDDIR}"/disable-breaking-updates-${UPDATE_DISABLER_COMMIT}.py disable-breaking-updates.py
+
+    exeinto /usr/$(exhost --target)/bin
+    doexe "${TEMP}"/discord
+
+    insinto /usr/share/icons/hicolor/256x256/apps
+    doins "${WORK}"/discord.png
+
+    insinto /usr/share/applications
+    doins "${FILES}"/discord.desktop
+
+    if option appindicator ; then
+        dosym /usr/$(exhost --target)/lib/libayatana-appindicator3.so ${DISCORD_DEST}/libappindicator3.so
+    fi
+}
+
+pkg_postinst() {
+    freedesktop-desktop_pkg_postinst
+    gtk-icon-cache_pkg_postinst
+
+    elog "chrome-sandbox is deliberately not setuid. Discord relies on the kernel"
+    elog "user-namespace sandbox, so CONFIG_USER_NS must be enabled and"
+    elog "unprivileged user namespaces must not be restricted. If Discord refuses"
+    elog "to start with a sandbox error, enable those rather than passing"
+    elog "--no-sandbox, which removes the sandbox entirely."
+    elog ""
+    elog "This package pins Discord and disables upstream's own updater. Discord"
+    elog "bundles a Chromium engine and its own ffmpeg, and security fixes for"
+    elog "those reach this system only when this package is bumped."
+}
+
+pkg_postrm() {
+    freedesktop-desktop_pkg_postrm
+    gtk-icon-cache_pkg_postrm
+}
