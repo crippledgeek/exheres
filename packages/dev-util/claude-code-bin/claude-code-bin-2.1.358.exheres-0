@@ -25,18 +25,27 @@ HOMEPAGE="https://claude.com/product/claude-code"
 # manifest.json.sig signed with Anthropic's release key, fingerprint
 # 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE.
 #
-# THIS PACKAGE CONSUMES NEITHER. The repository ships no Manifest, as README
-# records, so paludis fetches this 130 MB blob and installs it as an
-# executable on PATH without verifying a single byte. The assertions in
-# src_install check only that the launcher and the binary did not swap places;
-# they say nothing about authenticity. Closing that is `cave digest
-# dev-util/claude-code-bin crippledgeek`.
+# THIS PACKAGE CONSUMES NEITHER AT BUILD TIME, but the downloads are pinned.
+# The Manifest beside this file carries a SHA512 and a size for both platform
+# artifacts, and paludis enforces them at fetch, including against an artifact
+# already sitting in the distdir: a flipped byte gives "failed SHA512" and
+# aborts. The assertions in src_install are a separate thing and check only
+# that the launcher and the binary did not swap places. Authenticity rests on
+# the chain walked by hand through app-crypt/openpgp-keys-anthropic-claude-code
+# and on nothing automatic here.
+#
+# NEVER RUN `cave digest` AGAINST THIS PACKAGE. On paludis 3.0.2 it writes
+# size-only entries with no checksum at all, so it silently replaces both
+# SHA512 pins with sizes and removes the only verification this package has,
+# while looking like it strengthened it. The Manifest is hand-written, in the
+# DIST/SHA512 form arbor uses, and is updated by hand at every bump.
 #
 # ONE TRAP AT BUMP TIME: there are TWO manifests and they carry DIFFERENT
 # hashes. manifest.json holds the sha256 of the DECOMPRESSED binary;
 # manifest.zst.json holds the sha256 of the claude.zst this package actually
 # fetches. A Manifest entry needs the .zst value from manifest.zst.json. For
-# 2.1.358, linux-x64 is b6c7bb2d... compressed and b4867406... decompressed.
+# 2.1.358 the .zst values are b6c7bb2d... for linux-x64 and 06b31a02... for
+# linux-arm64, against b4867406... for the decompressed linux-x64 binary.
 MY_BASE="https://downloads.claude.ai/claude-code-releases/${PV}"
 
 # claude.zst is the same binary as claude, zstd-compressed. Exherbo's unpack
@@ -186,7 +195,7 @@ src_install() {
     [[ -f ${IMAGE}${CLAUDE_LIBEXEC}/claude ]] || die "the binary was not installed"
     [[ $(head -c 9 "${IMAGE}"/usr/$(exhost --target)/bin/claude) == '#!/bin/sh' ]] \
         || die "the file installed on PATH is not the launcher"
-    [[ $(head -c 2 "${IMAGE}"${CLAUDE_LIBEXEC}/claude) != '#!' ]] \
+    [[ $(head -c 2 "${IMAGE}${CLAUDE_LIBEXEC}"/claude) != '#!' ]] \
         || die "the file installed in libexec is the launcher, not the binary"
 }
 
