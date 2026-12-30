@@ -237,9 +237,13 @@ app-crypt/openpgp-keys-anthropic-claude-code-20260330
 	anywhere to copy. Versioned by the key's own creation date, which is
 	the only date it carries.
 
-	src_install asserts the fingerprint rather than trusting it. The
-	Manifest pins the bytes fetched once; only the fingerprint says those
-	bytes are Anthropic's key.
+	src_install asserts the file rather than trusting it. The Manifest pins
+	the bytes fetched once; only the fingerprint says those bytes are
+	Anthropic's key. It counts the primary keys and dies unless there is
+	exactly one, because reading the first fingerprint alone would certify
+	the first key in a file while the whole file got installed, and it
+	installs a re-export of the asserted fingerprint rather than the bytes
+	fetched, so what lands on disk is by construction the key that passed.
 
 	Nothing consumes it automatically, because Exherbo has no verify-sig
 	equivalent. It is read by hand when bumping claude-code-bin: verify
