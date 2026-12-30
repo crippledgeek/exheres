@@ -1,0 +1,7 @@
+# Copyright 2017 Rasmus Thomsen <Rasmus.thomsen@protonmail.com>
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require pipewire
+
+PLATFORMS="~amd64 ~armv7 ~armv8 ~x86"
