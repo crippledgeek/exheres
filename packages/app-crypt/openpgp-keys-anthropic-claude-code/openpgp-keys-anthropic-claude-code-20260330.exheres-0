@@ -1,0 +1,65 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+# The package name follows Gentoo's sec-keys/openpgp-keys-* convention, since
+# Exherbo has no sec-keys category and no standalone key package of its own.
+
+SUMMARY="Anthropic's OpenPGP key for Claude Code release signatures"
+DESCRIPTION="
+The public key Anthropic signs Claude Code release manifests with. Packaging it
+rather than fetching it at bump time is the point: the key arrives once, its
+fingerprint is asserted at build time and its bytes are pinned by this
+package's Manifest, so trust is established in a reviewed commit instead of
+being re-established from the network every time a version is bumped.
+
+Nothing consumes this automatically. Exherbo has no verify-sig equivalent, so
+it is read by hand when bumping [[ dev-util/claude-code-bin ]]: verify
+manifest.zst.json.sig against this key, then take the per-platform checksum
+from the manifest it signs and record it in that package's Manifest.
+"
+HOMEPAGE="https://code.claude.com/docs/en/setup"
+
+# Versioned by the key's own creation date, 2026-03-30, which is Gentoo's
+# convention for these packages and the only date the key itself carries.
+DOWNLOADS="https://downloads.claude.ai/keys/claude-code.asc -> ${PNV}.asc"
+
+LICENCES="all-rights-reserved"
+SLOT="0"
+PLATFORMS="~amd64 ~armv8"
+MYOPTIONS=""
+
+DEPENDENCIES="
+    build:
+        app-crypt/gnupg [[ description = [ Reads the fingerprint back for the assertion in src_install ] ]]
+"
+
+# The fingerprint Anthropic documents, and the whole reason this package
+# exists. Asserted below rather than trusted.
+CLAUDE_CODE_KEY_FINGERPRINT="31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
+
+# Nothing is unpacked, so the default ${WORKBASE}/${PNV} would not exist and
+# the phase would die on a cd into it.
+WORK=${WORKBASE}
+
+src_unpack() {
+    # A bare .asc is not an archive. Installed straight from FETCHEDDIR.
+    :
+}
+
+src_install() {
+    # Without this the package would install whatever key the URL serves,
+    # which defeats its purpose entirely: the Manifest pins the bytes fetched
+    # once, but only the fingerprint says those bytes are Anthropic's key. If
+    # upstream ever rotates, this fails the build loudly instead of quietly
+    # installing a different key that everything downstream would then trust.
+    local gnupghome="${TEMP}"/gnupg fp
+    edo mkdir -m 700 -p "${gnupghome}"
+    fp=$(gpg --homedir "${gnupghome}" --batch --with-colons \
+            --import-options show-only --import "${FETCHEDDIR}"/${PNV}.asc 2>/dev/null \
+            | awk -F: '/^fpr:/ { print $10 ; exit }')
+    [[ -n ${fp} ]] || die "could not read a fingerprint out of the key"
+    [[ ${fp} == ${CLAUDE_CODE_KEY_FINGERPRINT} ]] \
+        || die "key fingerprint is ${fp}, expected ${CLAUDE_CODE_KEY_FINGERPRINT}"
+
+    insinto /usr/share/openpgp-keys
+    newins "${FETCHEDDIR}"/${PNV}.asc anthropic-claude-code.asc
+}
