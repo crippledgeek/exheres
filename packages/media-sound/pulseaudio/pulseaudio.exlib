@@ -1,0 +1,292 @@
+# Copyright 2009 Saleem Abdulrasool <compnerd@compnerd.org>
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require meson \
+    bash-completion \
+    option-renames [ renames=[ 'gtk3 gtk' 'systemd providers:systemd' ] ] \
+    systemd-service \
+    udev-rules \
+    zsh-completion \
+    gsettings
+
+export_exlib_phases src_prepare src_install
+
+SUMMARY="A sound server for POSIX and Win32 systems"
+DESCRIPTION="
+Upstream ships the client library and the sound daemon from one source tree and
+builds both by default. On a system whose sound server is PipeWire the daemon is
+redundant and conflicts with pipewire-pulse, but libpulse is still needed,
+because it is the client library everything links against and PipeWire consumes
+it rather than providing it. The client-only option builds the library alone,
+which is what Gentoo ships as media-libs/libpulse.
+"
+HOMEPAGE="https://www.freedesktop.org/wiki/Software/PulseAudio"
+DOWNLOADS="https://freedesktop.org/software/${PN}/releases/${PNV}.tar.xz"
+
+UPSTREAM_CHANGELOG="${HOMEPAGE}/Notes/${PV} [[ lang = en ]]"
+
+LICENCES="
+    AGPL-3 [[ note = [ src/utils/qpaeq ] ]]
+    LGPL-2.1
+    MIT [[ note = [ src/modules/reserve{-monitor,}.{c,h} src/modules/rtkit.{c,h} ] ]]
+    g711 [[ note = [ src/pulsecore/g711.c ] ]]
+    adrian-license [[ note = [ src/modules/echo-cancel/* ] ]]
+    as-is [[ note = [ src/pulsecore/g711.h ] ]]
+
+    bluetooth? (
+        GPL-2 [[ note = [ src/modules/bluetooth/{a2dp-codecs.h,proximity-helper.c}, everything using
+                          the bluetooth module (libpulsecore and everything linking against it), see LICENSE  ] ]]
+        LGPL-2.1 [[ note = [ the pulseaudio client lib (libpulse), see LICENSE ] ]]
+    )
+"
+SLOT="0"
+MYOPTIONS="
+    (
+        client-only [[ description = [ Build only the libpulse client library, for a system whose sound server is PipeWire ] ]]
+        daemon [[ description = [ Build the PulseAudio sound daemon as well as the client library ] ]]
+    ) [[ number-selected = exactly-one ]]
+
+    X [[ description = [ Enable X session integration ] ]]
+    async-dns [[ description = [ Support for asynchronous name service queries ] ]]
+    dbus [[ description = [ D-Bus support, recommended by upstream ] ]]
+    doc [[ description = [ Build the client library API documentation with doxygen ] ]]
+    glib [[ description = [ GLib main loop integration; toggling this changes the client library ABI ] ]]
+    gtk
+
+    adrian-aec [[ description = [ Adrian Costin's echo canceller, an alternative to the speex one ] ]]
+    alsa [[ description = [ ALSA backend for the daemon ] ]]
+    avahi
+    bluetooth
+    equalizer [[ description = [ Modules which need equalizer functions ] ]]
+    gsettings [[ description = [ Build the GSettings configuration module ] ]]
+    gstreamer [[ description = [ Enable optional GStreamer-based RTP support ] ]]
+    jack
+    lirc [[ description = [ Volume control from an infrared remote ] ]]
+    orc [[ description = [ Runtime compiler for optimised sample conversion ] ]]
+    oss
+    samplerate [[ description = [ libsamplerate resampler; disabled in upstream's own default build ] ]]
+    soxr [[ description = [ soxr resampler, which will eventually replace speex as the default ] ]]
+    speex [[ description = [ speex resampler, upstream's recommended default ] ]]
+    tcpd
+    udev [[ description = [ Discover sound devices through udev ] ]]
+    webrtc-aec [[ description = [ Alternative to speex for echo cancellation, has higher quality ] ]]
+
+    bluetooth? (
+        bluez5-gstreamer [[ description = [ GStreamer-based codec support for the BlueZ 5 backend ] ]]
+        bluez5-ofono-headset [[ description = [ oFono-based HFP headset backend, instead of the native one ] ]]
+    )
+
+    (
+        adrian-aec alsa avahi bluetooth equalizer gsettings gstreamer jack lirc
+        orc oss samplerate soxr speex tcpd udev webrtc-aec
+    ) [[ requires = [ daemon ] ]]
+
+    daemon? (
+        ( alsa oss ) [[
+            *description = [ Sound backend for the daemon; udev support needs at least one of them ]
+            number-selected = at-least-one
+        ]]
+        ( database-gdbm database-simple database-tdb ) [[
+            *description = [ Backend for the daemon's stream-restore database ]
+            number-selected = exactly-one
+        ]]
+        ( providers: libressl openssl ) [[ number-selected = exactly-one ]]
+        ( providers: eudev systemd ) [[ number-selected = exactly-one ]]
+        ( providers: consolekit elogind systemd ) [[
+            *description = [ Session tracking provider ]
+            number-selected = at-most-one
+        ]]
+    )
+"
+
+DEPENDENCIES="
+    build:
+        (
+            dev-lang/perl:*
+            dev-perl/XML-Parser
+        ) [[ note = [ Used by the man/xmltoman script ] ]]
+        sys-devel/gettext[>=0.19.8]
+        virtual/pkg-config[>=0.20]
+        doc? ( app-doc/doxygen )
+    build+run:
+        media-libs/libsndfile[>=1.0.20]
+        async-dns? ( net-libs/libasyncns[>=0.1] )
+        dbus? ( sys-apps/dbus[>=1.4.12][providers:consolekit?][providers:elogind?][providers:systemd?] )
+        glib? ( dev-libs/glib:2[>=2.28.0] )
+        gtk? ( x11-libs/gtk+:3[>=3.0][X] )
+        X? (
+            x11-libs/libICE
+            x11-libs/libSM
+            x11-libs/libX11[xcb(+)]
+            x11-libs/libxcb[>=1.6]
+            x11-libs/libXtst
+            x11-utils/xcb-util
+        )
+        daemon? (
+            group/audio
+            group/pulse
+            group/pulse-access
+            group/pulse-rt
+            user/pulse
+            sys-devel/libtool[>=2.4] [[ note = [ libltdl, which the daemon uses to load its modules ] ]]
+            sys-libs/libcap
+            alsa? ( sys-sound/alsa-lib[>=1.0.19] )
+            avahi? ( net-dns/avahi[>=0.6.0][dbus] )
+            bluetooth? (
+                media-libs/sbc[>=1.0]
+                net-wireless/bluez[>=5.0]
+            )
+            bluez5-gstreamer? (
+                media-libs/gstreamer:1.0[>=1.14][gobject-introspection]
+                media-plugins/gst-plugins-base:1.0
+            )
+            database-gdbm? ( sys-libs/gdbm )
+            database-tdb? ( dev-db/tdb )
+            equalizer? ( sci-libs/fftw )
+            gstreamer? (
+                media-libs/gstreamer:1.0[>=1.14][gobject-introspection]
+                media-plugins/gst-plugins-base:1.0
+            )
+            jack? ( media-sound/jack-audio-connection-kit[>=0.117] )
+            lirc? ( remote/lirc )
+            orc? ( dev-libs/orc:0.4[>=0.4.16] [[
+                note = [ dev-libs/orc-0.4.15 is known to cause freezes, see https://bugs.freedesktop.org/show_bug.cgi?id=41589 ]
+            ]] )
+            providers:elogind? ( sys-auth/elogind[>=165] )
+            providers:eudev? ( sys-apps/eudev )
+            providers:libressl? ( dev-libs/libressl:= )
+            providers:openssl? ( dev-libs/openssl:= )
+            providers:systemd? ( sys-apps/systemd[>=165] )
+            samplerate? ( media-libs/libsamplerate )
+            soxr? ( media-libs/soxr[>=0.1.1] )
+            speex? ( media-libs/speexdsp[>=1.2] )
+            tcpd? ( sys-apps/tcp-wrappers )
+            webrtc-aec? ( media-libs/webrtc-audio-processing:1[>=1.0] )
+        )
+    run:
+        daemon? ( providers:consolekit? ( sys-auth/ConsoleKit2 ) )
+    test:
+        dev-libs/check[>=0.9.10]
+    recommendation:
+        daemon? ( sys-sound/alsa-plugins[pulseaudio] )
+    suggestion:
+        media-sound/pavucontrol [[ description = [ GTK volume mixer; it is a libpulse client, so it is equally useful against pipewire-pulse with client-only ] ]]
+        daemon? (
+            sys-sound/oss [[ description = [ Provides an alternative sound architecture instead of ALSA ] ]]
+            sound-themes/sound-theme-freedesktop [[ description = [ Sample PulseAudio event sounds mentioned in default.pa ] ]]
+        )
+"
+
+MESON_SRC_CONFIGURE_PARAMS=(
+    # The client library is the point of the package and is always built; the
+    # daemon is the part the user chooses, through the option switch below.
+    -Dclient=true
+
+    # Packaging decisions rather than user choices: the accounts and group the
+    # daemon runs under, and the paths our exlibs already fix.
+    -Daccess_group=pulse-access
+    -Dsystem_group=pulse
+    -Dsystem_user=pulse
+    -Dlocalstatedir=/var
+    -Dsystemduserunitdir=${SYSTEMDUSERUNITDIR}
+    -Dudevrulesdir=${UDEVRULESDIR}
+
+    # Upstream behaviour we keep as upstream sets it.
+    -Denable-smoother-2=true
+    -Dipv6=true
+    -Dlegacy-database-entry-format=true
+    -Dstream-restore-clear-old-devices=true
+    -Dman=true
+
+    # False for an installed package: true makes the binaries look for their
+    # data relative to the build tree. Gentoo sets false in both halves of its
+    # split, and ::desktop passing true looks like a plain defect there.
+    -Drunning-from-build-tree=false
+
+    # HAL has been dead for over a decade; the compatibility layer costs
+    # nothing and upstream still defaults it on, so it is not worth an option.
+    -Dhal-compat=true
+
+    # Developer tooling, not a user choice.
+    -Dgcov=false
+    -Dvalgrind=disabled
+)
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    'X x11'
+    'alsa'
+    'async-dns asyncns'
+    avahi
+    'bluetooth bluez5'
+    'bluez5-gstreamer'
+    dbus
+    'equalizer fftw'
+    glib
+    gsettings
+    gstreamer
+    gtk
+    jack
+    lirc
+    orc
+    'oss oss-output'
+    'providers:consolekit consolekit'
+    'providers:elogind elogind'
+    # RAOP is daemon-side, so the feature follows the daemon option; the
+    # providers group picks which library supplies it.
+    'daemon openssl'
+    'providers:systemd systemd'
+    samplerate
+    soxr
+    speex
+    'tcpd tcpwrap'
+    udev
+    webrtc-aec
+)
+MESON_SRC_CONFIGURE_OPTION_SWITCHES=(
+    'daemon daemon'
+    'adrian-aec adrian-aec'
+    'doc doxygen'
+    'bash-completion bashcompletiondir /usr/share/bash-completion/completions no'
+    'bluetooth bluez5-native-headset'
+    'bluez5-ofono-headset bluez5-ofono-headset'
+    'zsh-completion zshcompletiondir /usr/share/zsh/site-functions no'
+)
+MESON_SRC_CONFIGURE_OPTIONS=(
+    'database-gdbm -Ddatabase=gdbm'
+    'database-simple -Ddatabase=simple'
+    'database-tdb -Ddatabase=tdb'
+)
+MESON_SRC_CONFIGURE_TESTS=(
+    '-Dtests=true -Dtests=false'
+)
+
+pulseaudio_src_prepare() {
+    # meson_src_prepare, not default: meson builds out of tree, and its own
+    # src_prepare is what changes into ${MESON_SOURCE} before the patches are
+    # applied. Calling default here instead patches from the wrong directory.
+    meson_src_prepare
+
+    # Autospawn makes the client library start a daemon of its own whenever it
+    # cannot reach one. With client-only there is no daemon to start, and on a
+    # PipeWire system starting one would fight pipewire-pulse for the socket.
+    # Gentoo disables it the same way in media-libs/libpulse.
+    edo sed -i -e 's:; autospawn = yes:autospawn = no:' src/pulse/client.conf.in
+}
+
+pulseaudio_src_install() {
+    meson_src_install
+
+    option daemon || return 0
+
+    # keep the administrator's override directives directories
+    keepdir /etc/pulse/{client,daemon}.conf.d
+
+    insinto /etc/security/limits.d/
+    doins "${FILES}"/pulse-rt.conf
+
+    keepdir /usr/$(exhost --target)/libexec/pulse
+
+    option providers:systemd || option providers:elogind && edo sed \
+        -e '/module-console-kit/,/.endif/{ /^#/!{ s/^/#/ } }' \
+        -i "${IMAGE}"/etc/pulse/default.pa
+}
