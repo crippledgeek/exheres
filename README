@@ -177,11 +177,75 @@ net-im/discord-bin-1.0.177
 	call, is dropped for the same reason. So nothing verifies at build
 	time the kernel setting the sandbox paragraph above depends on.
 
-	The downloads carry no Manifest. Neither does any other package in
-	this repository, nor net-www/google-chrome-bin in ::desktop.
+	The downloads carry no Manifest, and neither does
+	net-www/google-chrome-bin in ::desktop. The two packages below do
+	carry one.
 
 	appindicator and wayland are off by default. A third-party repository
 	cannot set an option default, so enable them in options.conf.
+
+dev-util/claude-code-bin-2.1.358
+
+	Claude Code, Anthropic's agentic coding tool for the terminal.
+	Upstream ships only a prebuilt per-platform binary, and it updates
+	itself in the background, outside the package manager, as a per-user
+	install under ~/.local. This package installs the same binary
+	Anthropic publishes, pins it at the package version, and reaches it
+	through a launcher that sets DISABLE_UPDATES, so nothing is fetched at
+	runtime.
+
+	The cost is the same shape as discord-bin's. The binary is 326 MB of
+	bundled everything, including its own ripgrep and, by default, its own
+	certificate store, and none of that is tracked by any other package on
+	the system. With upstream's updater off, fixes for anything it bundles
+	reach the machine only when this package is bumped. pkg_postinst says
+	so and prints the commands that show whether a newer release exists.
+
+	The pin holds only for the launcher on PATH. The binary in libexec is
+	world-executable, and run directly it will install an updating
+	per-user copy under ~/.local/bin, which usually precedes this one on
+	PATH. After that the pinned copy is no longer what runs.
+
+	Anthropic's own Debian package declares one dependency, libc6
+	(>= 2.17), so everything else here is optional and behind an option.
+	All five default off, because a third-party repository cannot set an
+	option default, so turn them on in options.conf.
+
+	The binaries require SSE4.2 and POPCNT. None uses AVX.
+
+	The compressed claude.zst is fetched rather than the raw binary, since
+	unpack handles a bare .zst and it is 130 MB against 326 MB. The musl
+	platforms upstream also publishes are not offered; this repository
+	targets the glibc stages.
+
+	The Manifest is hand-written, and so is the key package's below. cave
+	digest on paludis 3.0.2 emits size-only entries with no checksum at
+	all, in a Gentoo-shaped AUX/DIST/EXHERES form, so running it silently
+	replaces a real SHA512 with a size. Write the DIST/SHA512 lines by
+	hand at every bump, in the form arbor uses. Note also that the two
+	upstream manifests carry different hashes: manifest.json holds the
+	sha256 of the decompressed binary and manifest.zst.json holds the
+	sha256 of the .zst this package fetches.
+
+app-crypt/openpgp-keys-anthropic-claude-code-20260330
+
+	The public key Anthropic signs Claude Code release manifests with,
+	packaged so the trust decision happens once in a reviewed commit
+	rather than being re-made from the network at every bump. Named after
+	Gentoo's sec-keys/openpgp-keys-* convention, in app-crypt, because
+	Exherbo has no sec-keys category and ships no standalone key package
+	anywhere to copy. Versioned by the key's own creation date, which is
+	the only date it carries.
+
+	src_install asserts the fingerprint rather than trusting it. The
+	Manifest pins the bytes fetched once; only the fingerprint says those
+	bytes are Anthropic's key.
+
+	Nothing consumes it automatically, because Exherbo has no verify-sig
+	equivalent. It is read by hand when bumping claude-code-bin: verify
+	manifest.zst.json.sig against it, then take the per-platform checksum
+	out of the manifest it signs and record that in claude-code-bin's
+	Manifest.
 
 Requirements
 ------------
@@ -247,6 +311,29 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	fires: files/manifest.json matches DISCORD_MODULES, and every module
 	archive contains files/.
 
+	claude-code-bin resolves, builds and installs, and claude --version
+	reports 2.1.358 as an unprivileged user. The launcher is the file on
+	PATH and the binary is in libexec, which src_install asserts by shape.
+	The installed binary's sha256 equals the value Anthropic publishes in
+	manifest.json for this release. Through the launcher the binary
+	reports its own auto-updates as disabled by DISABLE_UPDATES, and with
+	system-ripgrep on it reports the packaged rg rather than the bundled
+	copy.
+
+	The Manifest is enforced, tested in both directions. With one byte
+	flipped in the cached artifact paludis reports failed SHA512 and
+	aborts the fetch, and the install does not proceed; with the artifact
+	restored it reports ok and succeeds. Verification covers artifacts
+	already in the distdir, not only fresh downloads.
+
+	openpgp-keys-anthropic-claude-code installs the key, gpg reads the
+	documented fingerprint back out of the installed file, and the
+	build-time assertion fires rather than merely being present: altering
+	the expected value by one character fails the install. The chain was
+	walked by hand once, and manifest.zst.json.sig verifies Good against
+	the packaged key, with the checksum in that signed manifest matching
+	the artifact claude-code-bin fetches.
+
 Not verified:
 
 	The three Arch patches apply cleanly but their effects have not been
@@ -265,3 +352,15 @@ Not verified:
 	disabler takes effect, or that the user-namespace sandbox comes up.
 	Those are the claims the package exists to make, and they rest on the
 	build alone.
+
+	Claude Code has not been signed into or used from this package.
+	claude --version and claude doctor both run, which establishes that
+	the binary executes and reads the environment the launcher sets, and
+	nothing beyond that.
+
+	Only amd64 was built. The arm64 artifact is in the Manifest, fetched
+	and hashed, but has never been installed or run.
+
+	command-sandbox, system-certs, alsa and tmux were never exercised.
+	Only system-ripgrep was turned on, so the other four substitutions in
+	the launcher template have not run.
