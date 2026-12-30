@@ -1,0 +1,51 @@
+# Copyright 2013 Saleem Abdulrasool <compnerd@compnerd.org>
+# Copyright 2024 Ali Polatel <alip@hexsys.org>
+# Distributed under the terms of the GNU General Public License v2
+
+require gnome.org [ suffix=tar.xz ]
+require gsettings freedesktop-mime freedesktop-desktop gtk-icon-cache
+require test-dbus-daemon
+require vala [ with_opt=true vala_dep=true ]
+require meson [ cross_prefix=true ]
+require flag-o-matic
+
+export_exlib_phases pkg_setup src_test pkg_postinst pkg_postrm
+
+SUMMARY="A library for bits of crypto UI and parsing etc."
+HOMEPAGE="http://www.gnome.org/"
+
+gcr_pkg_setup() {
+    # getpass() requires _GNU_SOURCE on musl.
+    append-flags -D_GNU_SOURCE
+}
+
+gcr_src_test() {
+    esandbox allow_net "unix:${TEMP%/}/ssh-askpass.*/socket"
+    esandbox allow_net --bind "unix:${TEMP%/}/ssh-askpass.*/socket"
+    esandbox allow_net "unix:/tmp/gcr-tests.*/S.gpg-agent*"
+    esandbox allow_net --bind "unix:/tmp/gcr-tests.*/S.gpg-agent*"
+    esandbox allow_net --connect "unix:/tmp/gcr-tests.*/S.gpg-agent*"
+
+    test-dbus-daemon_run-tests meson_src_test
+
+    esandbox disallow_net --connect "unix:/tmp/gcr-tests.*/S.gpg-agent*"
+    esandbox disallow_net --bind "unix:/tmp/gcr-tests.*/S.gpg-agent*"
+    esandbox disallow_net "unix:/tmp/gcr-tests.*/S.gpg-agent*"
+    esandbox disallow_net --bind "unix:${TEMP%/}/ssh-askpass.*/socket"
+    esandbox disallow_net "unix:${TEMP%/}/ssh-askpass.*/socket"
+}
+
+gcr_pkg_postinst() {
+    freedesktop-desktop_pkg_postinst
+    freedesktop-mime_pkg_postinst
+    gsettings_pkg_postinst
+    gtk-icon-cache_pkg_postinst
+}
+
+gcr_pkg_postrm() {
+    freedesktop-desktop_pkg_postrm
+    freedesktop-mime_pkg_postrm
+    gsettings_pkg_postrm
+    gtk-icon-cache_pkg_postrm
+}
+

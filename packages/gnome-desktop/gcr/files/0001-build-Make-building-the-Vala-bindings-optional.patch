@@ -1,0 +1,175 @@
+Upstream: Pending, https://gitlab.gnome.org/GNOME/gcr/-/merge_requests/84
+
+From 0ad2555c99b1af05b6302b663372286de13a9375 Mon Sep 17 00:00:00 2001
+From: Marvin Schmidt <marv@exherbo.org>
+Date: Thu, 10 Feb 2022 12:09:12 +0100
+Subject: [PATCH] build: Make building the Vala bindings optional
+
+---
+ gck/meson.build   | 22 ++++++++++++----------
+ gcr/meson.build   | 26 ++++++++++++++------------
+ meson.build       |  7 +++++++
+ meson_options.txt |  5 +++++
+ ui/meson.build    | 42 ++++++++++++++++++++++--------------------
+ 5 files changed, 60 insertions(+), 42 deletions(-)
+
+diff --git a/gck/meson.build b/gck/meson.build
+index a21a1e9..6eec2a1 100644
+--- a/gck/meson.build
++++ b/gck/meson.build
+@@ -141,16 +141,18 @@ if get_option('introspection')
+     install: true,
+   )
+ 
+-  gck_vapi = gnome.generate_vapi('gck-@0@'.format(gck_major_version),
+-    sources: gck_gir[0],
+-    metadata_dirs: meson.current_source_dir(),
+-    packages: [ 'glib-2.0', 'gio-2.0' ],
+-    install: true,
+-  )
+-
+-  install_data('pkcs11.vapi',
+-    install_dir: get_option('datadir') / 'vala' / 'vapi',
+-  )
++  if enable_vapi
++    gck_vapi = gnome.generate_vapi('gck-@0@'.format(gck_major_version),
++      sources: gck_gir[0],
++      metadata_dirs: meson.current_source_dir(),
++      packages: [ 'glib-2.0', 'gio-2.0' ],
++      install: true,
++    )
++
++    install_data('pkcs11.vapi',
++      install_dir: get_option('datadir') / 'vala' / 'vapi',
++    )
++  endif
+ endif
+ 
+ # pkg-config file
+diff --git a/gcr/meson.build b/gcr/meson.build
+index c83641b..7972bf2 100644
+--- a/gcr/meson.build
++++ b/gcr/meson.build
+@@ -204,18 +204,20 @@ if get_option('introspection')
+     install: true,
+   )
+ 
+-  gcr_vapi = gnome.generate_vapi('gcr-@0@'.format(gcr_major_version),
+-    sources: gcr_gir[0],
+-    packages: [ 'glib-2.0', 'gio-2.0', gck_vapi ],
+-    metadata_dirs: meson.current_source_dir(),
+-    vapi_dirs: [
+-      build_root / 'gck',
+-    ],
+-    gir_dirs: [
+-      build_root / 'gck',
+-    ],
+-    install: true,
+-  )
++  if enable_vapi
++    gcr_vapi = gnome.generate_vapi('gcr-@0@'.format(gcr_major_version),
++      sources: gcr_gir[0],
++      packages: [ 'glib-2.0', 'gio-2.0', gck_vapi ],
++      metadata_dirs: meson.current_source_dir(),
++      vapi_dirs: [
++        build_root / 'gck',
++      ],
++      gir_dirs: [
++        build_root / 'gck',
++      ],
++      install: true,
++    )
++  endif
+ endif
+ 
+ # pkg-config file
+diff --git a/meson.build b/meson.build
+index 6fa0ff4..508f413 100644
+--- a/meson.build
++++ b/meson.build
+@@ -70,6 +70,13 @@ if get_option('gtk')
+   gtk_dep = dependency('gtk+-3.0', version: '>=' + gtk_min_version)
+ endif
+ 
++enable_gir = get_option('introspection')
++enable_vapi = get_option('vapi')
++if enable_vapi
++  assert(enable_gir, 'vapi support was requested, but introspection support is mandatory.')
++  assert(add_languages('vala', required: false), 'vapi support was requested, but vala not found.')
++endif
++
+ # configuration
+ conf = configuration_data()
+ conf.set_quoted('VERSION', meson.project_version())
+diff --git a/meson_options.txt b/meson_options.txt
+index f96a47c..81cc0a3 100644
+--- a/meson_options.txt
++++ b/meson_options.txt
+@@ -3,6 +3,11 @@ option('introspection',
+   value: true,
+   description: 'Build GObject Introspection (GIR) files',
+ )
++option('vapi',
++  type: 'boolean',
++  value: true,
++  description: 'Generate vapi data (requires vapigen and introspection option)',
++)
+ option('gtk',
+   type: 'boolean',
+   value: true,
+diff --git a/ui/meson.build b/ui/meson.build
+index 32ee057..62f4178 100644
+--- a/ui/meson.build
++++ b/ui/meson.build
+@@ -167,26 +167,28 @@ if get_option('introspection')
+     install: true,
+   )
+ 
+-  gcr_ui_vapi = gnome.generate_vapi('gcr-ui-@0@'.format(gcr_major_version),
+-    sources: gcr_ui_gir[0],
+-    packages: [
+-      'glib-2.0',
+-      'gio-2.0',
+-      gck_vapi,
+-      gcr_vapi,
+-      'gtk+-3.0'
+-    ],
+-    metadata_dirs: meson.current_source_dir(),
+-    vapi_dirs: [
+-      build_root / 'gck',
+-      build_root / 'gcr',
+-    ],
+-    gir_dirs: [
+-      build_root / 'gck',
+-      build_root / 'gcr',
+-    ],
+-    install: true,
+-  )
++  if enable_vapi
++    gcr_ui_vapi = gnome.generate_vapi('gcr-ui-@0@'.format(gcr_major_version),
++      sources: gcr_ui_gir[0],
++      packages: [
++        'glib-2.0',
++        'gio-2.0',
++        gck_vapi,
++        gcr_vapi,
++        'gtk+-3.0'
++      ],
++      metadata_dirs: meson.current_source_dir(),
++      vapi_dirs: [
++        build_root / 'gck',
++        build_root / 'gcr',
++      ],
++      gir_dirs: [
++        build_root / 'gck',
++        build_root / 'gcr',
++      ],
++      install: true,
++    )
++  endif
+ endif
+ 
+ # gcr-viewer
+-- 
+2.35.1
+
