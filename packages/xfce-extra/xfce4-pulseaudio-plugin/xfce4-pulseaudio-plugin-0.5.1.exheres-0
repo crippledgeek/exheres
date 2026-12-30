@@ -1,0 +1,54 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require xfce-4-20-meson [ module=panel-plugins suffix=tar.xz ]
+
+SUMMARY="Panel plugin for controlling an audio output volume of the PulseAudio mixer"
+HOMEPAGE="https://docs.xfce.org/panel-plugins/${PN}/"
+
+SLOT="0"
+PLATFORMS="~amd64"
+
+MYOPTIONS="
+    keybinder [[ description = [ Bind the volume keys globally, through dev-libs/keybinder ] ]]
+    libcanberra [[ description = [ Play a system sound when the volume changes ] ]]
+    libnotify [[ description = [ Show a desktop notification when the volume changes ] ]]
+    libxfce4windowing [[ description = [ Window manager integration through libxfce4windowing ] ]]
+    mpris2 [[ description = [ Control MPRIS2-capable media players from the panel ] ]]
+"
+
+DEPENDENCIES+="
+    build+run:
+        dev-libs/glib:2[>=2.50.0]
+        media-sound/pulseaudio[>=0.9.19]
+        x11-libs/gtk+:3[>=3.22.0]
+        xfce-base/exo[>=4.16.0]
+        xfce-base/libxfce4ui[>=4.16.0]
+        xfce-base/libxfce4util[>=4.16.0]
+        xfce-base/xfce4-panel[>=4.16.0]
+        xfce-base/xfconf[>=4.16.0]
+        keybinder? ( dev-libs/keybinder:3.0[>=0.2.2] )
+        libcanberra? ( media-libs/libcanberra[>=0.30] )
+        libnotify? ( x11-libs/libnotify[>=0.7.0] )
+        libxfce4windowing? ( xfce-base/libxfce4windowing[>=4.19.6] )
+"
+
+# exo is unconditional. Upstream drops it once libxfce4ui reaches 4.21.0, and
+# the newest libxfce4ui available to this repository is below that, so the
+# conditional branch upstream added is unreachable here for now.
+
+MESON_SRC_CONFIGURE_PARAMS=(
+    # Upstream's own default. The mixer button launches this command, and it
+    # does nothing unless media-sound/pavucontrol is installed, which on a
+    # GTK3 desktop is a 31-package GTK4 chain. Point it at a mixer that is
+    # present if that chain is not wanted.
+    -Dmixer-command=pavucontrol
+)
+
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    keybinder
+    libcanberra
+    libnotify
+    libxfce4windowing
+    mpris2
+)
