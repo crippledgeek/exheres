@@ -1,0 +1,37 @@
+#!/bin/sh
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+#
+# Launcher for the prebuilt Claude Code binary in @@LIBEXEC@@.
+#
+# The binary is kept off PATH and reached only through this script, so the
+# environment below is set on every start. /etc/env.d would reach login shells
+# only, and a managed-settings file is the administrator's to own, not a
+# package's.
+
+# Upstream updates itself in the background and writes a per-user install
+# under ~/.local. DISABLE_UPDATES turns off every update path, including
+# 'claude update' and 'claude install'. Upstream documents it for exactly this
+# case: distributing Claude Code through another channel and keeping users on
+# the version that channel provides.
+export DISABLE_UPDATES=1
+
+# The older, narrower name: upstream documents it as stopping only the
+# background check, where DISABLE_UPDATES also blocks 'claude update' and
+# 'claude install'. Redundant today and set deliberately, so a release that
+# changes which name is authoritative cannot quietly re-enable updating.
+export DISABLE_AUTOUPDATER=1
+
+# Carried from the mndz Gentoo overlay. NOT documented upstream, and measured
+# here on 30 Dec 2026 to have no observable effect: 'claude doctor' output is
+# byte-identical with and without it, including the "Config install method"
+# and auto-update lines, so it is not suppressing any integrity or update
+# signal that doctor reports. It may still quiet a startup notice in the
+# interactive session, which was not testable non-interactively. Kept on that
+# basis; drop it if a future reader wants one less unexplained variable.
+export DISABLE_INSTALLATION_CHECKS=1
+
+@@RIPGREP@@
+@@CERTS@@
+
+exec "@@LIBEXEC@@/claude" "$@"

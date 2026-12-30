@@ -1,0 +1,220 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+# Based in part upon 'claude-code-bin-2.1.358.ebuild' from the mndz Gentoo
+# overlay, which is:
+#     Copyright 2026 Gentoo Authors
+# Based in part upon 'deno-bin-2.9.10.exheres-0' from ::rust, which is:
+#     Copyright 2025-2026 Timo Gurr <tgurr@exherbo.org>
+
+SUMMARY="Anthropic's agentic coding tool for the terminal"
+DESCRIPTION="
+Claude Code reads a codebase, edits files, runs terminal commands and handles
+whole workflows from the shell.
+
+Upstream ships a single prebuilt binary and keeps it updated in the background,
+outside the package manager, as a per-user install under ~/.local. This package
+installs the same binary system-wide, pins it at ${PV} and turns every update
+path off, so nothing is downloaded at runtime. The binary statically bundles
+almost everything it needs, including its own ripgrep; fixes for anything it
+bundles reach this system only when this package is bumped.
+"
+HOMEPAGE="https://claude.com/product/claude-code"
+
+# The release bucket the official install.sh reads. Each release also publishes
+# a manifest.json carrying a sha256 for every platform, plus a detached
+# manifest.json.sig signed with Anthropic's release key, fingerprint
+# 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE.
+#
+# THIS PACKAGE CONSUMES NEITHER. The repository ships no Manifest, as README
+# records, so paludis fetches this 130 MB blob and installs it as an
+# executable on PATH without verifying a single byte. The assertions in
+# src_install check only that the launcher and the binary did not swap places;
+# they say nothing about authenticity. Closing that is `cave digest
+# dev-util/claude-code-bin crippledgeek`.
+#
+# ONE TRAP AT BUMP TIME: there are TWO manifests and they carry DIFFERENT
+# hashes. manifest.json holds the sha256 of the DECOMPRESSED binary;
+# manifest.zst.json holds the sha256 of the claude.zst this package actually
+# fetches. A Manifest entry needs the .zst value from manifest.zst.json. For
+# 2.1.358, linux-x64 is b6c7bb2d... compressed and b4867406... decompressed.
+MY_BASE="https://downloads.claude.ai/claude-code-releases/${PV}"
+
+# claude.zst is the same binary as claude, zstd-compressed. Exherbo's unpack
+# handles a bare .zst (see unpack_suffixes), so taking the compressed form
+# costs nothing and saves roughly 250 MB of transfer per platform.
+DOWNLOADS="
+    platform:amd64? ( ${MY_BASE}/linux-x64/claude.zst -> ${PNV}-linux-x64.zst )
+    platform:armv8? ( ${MY_BASE}/linux-arm64/claude.zst -> ${PNV}-linux-arm64.zst )
+"
+
+LICENCES="all-rights-reserved"
+SLOT="0"
+PLATFORMS="~amd64 ~armv8"
+
+MYOPTIONS="
+    ( platform: amd64 armv8 )
+    alsa [[
+        description = [ Voice calls, which dlopen libasound.so.2 at runtime rather than linking it ]
+    ]]
+    command-sandbox [[
+        description = [ Sandbox the commands Claude Code runs, through bubblewrap and socat ]
+    ]]
+    system-certs [[
+        description = [ Verify TLS against the system certificate store instead of the bundled one ]
+    ]]
+    system-ripgrep [[
+        description = [ Use the packaged ripgrep instead of the copy bundled in the binary ]
+    ]]
+    tmux [[ description = [ Enable the features that shell out to tmux ] ]]
+"
+
+# strip: the binary is a single prebuilt blob and stripping it breaks it.
+# mirror: upstream's terms do not permit redistribution.
+# test: there is no build system under WORK, so src_test would be a no-op;
+# declared to match ::rust's deno-bin and to say so rather than imply it.
+RESTRICT="mirror strip test"
+
+# Anthropic's own Debian package declares exactly one dependency,
+# 'libc6 (>= 2.17)', so everything else here is optional and feature-gated.
+# Exherbo's glibc is far past 2.17, which is why no version is pinned.
+DEPENDENCIES="
+    build:
+        app-arch/zstd [[ description = [ unpack(1) shells out to zstd for a bare .zst ] ]]
+    run:
+        sys-libs/glibc
+        alsa? ( sys-sound/alsa-lib )
+        command-sandbox? (
+            net-misc/socat
+            sys-apps/bubblewrap
+        )
+        system-certs? ( app-misc/ca-certificates )
+        system-ripgrep? ( dev-rust/ripgrep )
+        tmux? ( app-terminal/tmux )
+    suggestion:
+        dev-scm/git [[
+            description = [ The git integration: commit, branch awareness and history ]
+        ]]
+        alsa? ( sys-sound/alsa-plugins [[
+            description = [ Upstream's own hint names the plugins as part of what voice needs ]
+        ]] )
+"
+
+# NOT offered: the GitHub CLI, which /install-github-app shells out to. No
+# synced Exherbo repository packages it under any name, so an option for it
+# could not be satisfied.
+
+# unpack writes the decompressed binary beside the archive, named after the
+# download rather than 'claude', so there is no source directory at all.
+WORK=${WORKBASE}
+
+CLAUDE_LIBEXEC=/usr/$(exhost --target)/libexec/${PN}
+
+# The CDN platform string for the selected architecture. Upstream also ships
+# linux-x64-musl and linux-arm64-musl; they are deliberately NOT offered here,
+# because this repository targets the glibc stages only, the same choice
+# ::rust's deno-bin makes. Adding them is a DOWNLOADS line each if that
+# changes.
+claude_platform() {
+    if option platform:amd64 ; then
+        echo linux-x64
+    elif option platform:armv8 ; then
+        echo linux-arm64
+    else
+        die "no supported platform option is selected"
+    fi
+}
+
+src_prepare() {
+    default
+
+    # Renamed so src_install can doexe the binary straight from WORKBASE.
+    # newexe would stage a 326 MB copy through ${TEMP} first, which costs a
+    # gigabyte of I/O and 326 MB of free space there, and it is also what
+    # broke the first build of this package: newexe does rm -rf
+    # "${TEMP}/<newname>" before copying, which destroyed the launcher staged
+    # at ${TEMP}/claude and put the binary on PATH in its place, with the
+    # build still reporting success. There is now no new* call anywhere in
+    # this exheres, so that collision cannot recur at all.
+    edo mv "${WORKBASE}"/${PNV}-$(claude_platform) "${WORKBASE}"/claude
+
+    edo cp "${FILES}"/claude.in "${TEMP}"/claude
+    edo sed -i -e "s:@@LIBEXEC@@:${CLAUDE_LIBEXEC}:g" "${TEMP}"/claude
+
+    # Each placeholder becomes either an export or a comment, so the installed
+    # launcher always shows which choices were made at build time.
+    if option system-ripgrep ; then
+        edo sed -i -e 's:@@RIPGREP@@:export USE_BUILTIN_RIPGREP=0:' "${TEMP}"/claude
+    else
+        edo sed -i -e 's:@@RIPGREP@@:# built with -system-ripgrep, the bundled ripgrep is used:' "${TEMP}"/claude
+    fi
+
+    if option system-certs ; then
+        edo sed -i -e 's:@@CERTS@@:export CLAUDE_CODE_CERT_STORE=system:' "${TEMP}"/claude
+    else
+        edo sed -i -e 's:@@CERTS@@:# built with -system-certs, the bundled certificate store is used:' "${TEMP}"/claude
+    fi
+
+    # -F because CLAUDE_LIBEXEC is a path, not a pattern. The second check is
+    # general: a placeholder that is renamed or added later would otherwise
+    # ship verbatim into the installed launcher.
+    edo grep -qF "${CLAUDE_LIBEXEC}" "${TEMP}"/claude
+    if grep -q '@@' "${TEMP}"/claude ; then
+        die "an unsubstituted placeholder remains in the launcher"
+    fi
+
+    # sh, not bash: the launcher declares #!/bin/sh, and bash -n would accept
+    # a bashism that the real interpreter rejects.
+    edo sh -n "${TEMP}"/claude
+}
+
+src_install() {
+    # The real binary goes in libexec and is never on PATH; the launcher is
+    # what users run, so the environment is set on every start rather than
+    # only in a login shell.
+    exeinto ${CLAUDE_LIBEXEC}
+    doexe "${WORKBASE}"/claude
+
+    exeinto /usr/$(exhost --target)/bin
+    doexe "${TEMP}"/claude
+
+    # Two-sided, because the failure this guards against is invisible. The
+    # existence checks come first: head on a missing file returns empty, which
+    # would satisfy the shape check below rather than fail it. Shape rather
+    # than content, because grepping the blob for a literal would break on a
+    # future build that happened to embed it.
+    [[ -f ${IMAGE}/usr/$(exhost --target)/bin/claude ]] || die "the launcher was not installed"
+    [[ -f ${IMAGE}${CLAUDE_LIBEXEC}/claude ]] || die "the binary was not installed"
+    [[ $(head -c 9 "${IMAGE}"/usr/$(exhost --target)/bin/claude) == '#!/bin/sh' ]] \
+        || die "the file installed on PATH is not the launcher"
+    [[ $(head -c 2 "${IMAGE}"${CLAUDE_LIBEXEC}/claude) != '#!' ]] \
+        || die "the file installed in libexec is the launcher, not the binary"
+}
+
+pkg_postinst() {
+    elog "This package pins Claude Code at ${PV} and the launcher sets"
+    elog "DISABLE_UPDATES, so it will not update itself. Upstream normally"
+    elog "updates in the background, and with that off, fixes reach this"
+    elog "system only when this package is bumped. Check for a newer release"
+    elog "with:"
+    elog ""
+    elog "    curl -fsSL https://downloads.claude.ai/claude-code-releases/latest"
+    elog ""
+    elog "and the manifest for a version, commit and build date in one fetch:"
+    elog ""
+    elog "    .../claude-code-releases/${PV}/manifest.json"
+    elog ""
+    elog "Two consequences of the pin, so neither looks like a fault:"
+    elog "'claude update' and 'claude install' refuse rather than work, and"
+    elog "'claude doctor' reports the install method as unknown because this"
+    elog "is not upstream's native per-user install. doctor also reports an"
+    elog "install as healthy however old it is, so it is not a staleness check."
+    elog ""
+    elog "The pin holds only for the launcher on PATH. The binary in"
+    elog "${CLAUDE_LIBEXEC} is world-executable and run directly it will"
+    elog "install an updating per-user copy under ~/.local; ~/.local/bin"
+    elog "usually precedes this one on PATH, after which the pinned copy is"
+    elog "no longer what runs."
+    elog ""
+    elog "Claude Code requires a Pro, Max, Ultra, Team, Enterprise or Console"
+    elog "account. Run 'claude' once to sign in."
+}
