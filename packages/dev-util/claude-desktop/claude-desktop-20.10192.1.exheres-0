@@ -1,0 +1,192 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+# Based in part upon 'google-chrome-bin-159.0.8154.112.exheres-0' from ::desktop,
+# which is:
+#     Copyright 2017-2018 Rasmus Thomsen <cogitri@exherbo.org>
+
+require gtk-icon-cache freedesktop-desktop
+
+SUMMARY="Anthropic's desktop application for Claude"
+DESCRIPTION="
+A prebuilt Electron application, repackaged from the official Linux .deb rather
+than built from source; upstream publishes no sources. Chromium and its
+dependencies are bundled, so security fixes for anything inside the tree arrive
+only when this package is bumped.
+
+Upstream's .deb installs an apt repository and a signing key from its postinst
+so that a direct download becomes apt-managed. Extraction never runs postinst,
+and the registration files are not in the archive, so nothing here touches
+another package manager. The same postinst also writes an unconfined AppArmor
+profile, registers a GNOME Shell search provider and registers three MIME
+types; none of that is reproduced here.
+"
+HOMEPAGE="https://claude.ai/download"
+
+# There is no git tag and no release index. The version comes from the apt
+# Packages index at
+#   https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-<arch>/Packages
+# which lists every release; take the highest Version: and confirm it against
+# the .deb's last-modified header, because the scheme changed from a 1.x series
+# to a 20.x one in 2026 and a naive sort across the change is not trustworthy.
+MY_BASE="https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop"
+
+DOWNLOADS="
+    platform:amd64? ( ${MY_BASE}/claude-desktop_${PV}_amd64.deb )
+    platform:armv8? ( ${MY_BASE}/claude-desktop_${PV}_arm64.deb )
+"
+
+LICENCES="all-rights-reserved"
+SLOT="0"
+PLATFORMS="~amd64 ~armv8"
+
+# Every option below is a Recommends in upstream's own control file. The hard
+# Depends are unconditional in DEPENDENCIES.
+#
+# NOT OFFERED, and the reason is the fourth exclusion class: Cowork needs qemu,
+# virtiofsd and an EDK2/OVMF firmware image. ovmf and edk2 are packaged in no
+# Exherbo repository at all, and qemu and virtiofsd exist only in ::virtualization
+# and ::mixi, neither of them synced here. An option that cannot be satisfied is
+# worse than no option, so Cowork is left to whoever adds those repositories.
+MYOPTIONS="
+    alsa [[ description = [ Audio playback through ALSA ] ]]
+    appindicator [[ description = [ Tray icon through the Ayatana application-indicator protocol ] ]]
+    keyring [[ description = [ Store credentials in the GNOME keyring; libsecret itself is a hard dependency ] ]]
+    ssh [[ description = [ Helpers for remote and sandboxed sessions: the bundled askpass, socat and bubblewrap ] ]]
+
+    ( platform: amd64 armv8 )
+"
+
+RESTRICT="mirror strip test"
+
+DEPENDENCIES="
+    run:
+        app-misc/ca-certificates
+        dev-libs/at-spi2-core
+        dev-libs/libsecret:1
+        dev-libs/nss
+        media/pipewire
+        sys-apps/util-linux
+        sys-apps/xdg-desktop-portal
+        sys-libs/glibc
+        x11-apps/xdg-utils
+        x11-dri/libdrm
+        x11-dri/mesa
+        x11-libs/gtk+:3
+        x11-libs/libnotify
+        x11-libs/libxcb
+        x11-libs/libXtst
+        alsa? ( sys-sound/alsa-lib )
+        appindicator? ( dev-libs/libayatana-appindicator )
+        keyring? ( gnome-desktop/gnome-keyring )
+        ssh? (
+            net-misc/openssh
+            net-misc/socat
+            sys-apps/bubblewrap
+        )
+    suggestion:
+        sys-apps/xdg-desktop-portal-gtk [[
+            description = [ A portal backend, needed for file dialogs and screen sharing ]
+        ]]
+"
+
+WORK="${WORKBASE}"
+
+CLAUDE_DEST=/opt/${PN}
+
+pkg_setup() {
+    exdirectory --allow /opt
+}
+
+src_unpack() {
+    # Exherbo's unpack handles a .deb natively; see unpack_suffixes in
+    # /usr/share/paludis/eapis/exheres-0.conf, which lists "a,deb". default
+    # leaves debian-binary, control.tar.xz and data.tar.xz here and the inner
+    # tarball carries the tree. Same two-line shape as net-www/google-chrome-bin
+    # and net-im/slack.
+    default
+
+    edo tar xf data.tar.xz
+}
+
+src_install() {
+    local sized
+
+    exeinto ${CLAUDE_DEST}
+    # UPSTREAM SHIPS chrome-sandbox AS -rwsr-xr-x, SO THE SETUID BIT IS PRESENT
+    # IN THE ARCHIVE AND HAS TO BE DROPPED RATHER THAN SIMPLY NOT SET. doexe
+    # installs 0755, which is what net-im/discord-bin and net-www/google-chrome-bin
+    # both do: Exherbo uses the kernel user-namespace sandbox, and where that is
+    # unavailable Chromium aborts rather than running unsandboxed, so it fails
+    # closed. Preserving upstream's mode would give a setuid-root Chromium.
+    doexe "${WORK}"/usr/lib/${PN}/chrome-sandbox
+    doexe "${WORK}"/usr/lib/${PN}/${PN}
+    doexe "${WORK}"/usr/lib/${PN}/chrome_crashpad_handler
+    doexe "${WORK}"/usr/lib/${PN}/libffmpeg.so
+    doexe "${WORK}"/usr/lib/${PN}/libvk_swiftshader.so
+    doexe "${WORK}"/usr/lib/${PN}/libvulkan.so.1
+
+    insinto ${CLAUDE_DEST}
+    doins "${WORK}"/usr/lib/${PN}/chrome_100_percent.pak
+    doins "${WORK}"/usr/lib/${PN}/chrome_200_percent.pak
+    doins "${WORK}"/usr/lib/${PN}/resources.pak
+    doins "${WORK}"/usr/lib/${PN}/icudtl.dat
+    doins "${WORK}"/usr/lib/${PN}/snapshot_blob.bin
+    doins "${WORK}"/usr/lib/${PN}/v8_context_snapshot.bin
+    doins "${WORK}"/usr/lib/${PN}/version
+    # The loader finds the bundled software driver through this manifest.
+    doins "${WORK}"/usr/lib/${PN}/vk_swiftshader_icd.json
+    doins "${WORK}"/usr/lib/${PN}/LICENSES.chromium.html
+
+    # resources/ carries seven executables of its own, among them virtiofsd,
+    # cowork-linux-helper, claude-ssh-askpass, chrome-native-host and the
+    # bundled github MCP server, so it goes in executable as discord-bin's does.
+    insopts -m0755
+    doins -r "${WORK}"/usr/lib/${PN}/locales
+    doins -r "${WORK}"/usr/lib/${PN}/resources
+    insopts -m0644
+
+    # Upstream's own /usr/bin entry is a symlink to the binary rather than a
+    # wrapper script, so there is nothing to generate. The desktop file's
+    # Exec=claude-desktop depends on this name being on PATH.
+    dodir /usr/$(exhost --target)/bin
+    dosym ${CLAUDE_DEST}/${PN} /usr/$(exhost --target)/bin/${PN}
+
+    # Upstream's desktop entry is installed as shipped. It is already free of
+    # distribution-specific paths, names the icon claude-desktop, and carries
+    # the StartupWMClass and the three desktop actions.
+    insinto /usr/share/applications
+    doins "${WORK}"/usr/share/applications/com.anthropic.Claude.desktop
+
+    insinto /usr/share
+    doins -r "${WORK}"/usr/share/icons
+    doins -r "${WORK}"/usr/share/pixmaps
+
+    # Assert the sandbox came out unprivileged. This is the one mode in the
+    # package that can be wrong without anything failing at build time, and the
+    # failure is a Chromium running as root.
+    [[ -u ${IMAGE}${CLAUDE_DEST}/chrome-sandbox ]] \
+        && die "chrome-sandbox was installed setuid; it must be 0755"
+    [[ -x ${IMAGE}${CLAUDE_DEST}/${PN} ]] \
+        || die "the application binary was not installed"
+}
+
+pkg_postinst() {
+    freedesktop-desktop_pkg_postinst
+    gtk-icon-cache_pkg_postinst
+
+    elog "chrome-sandbox is deliberately not setuid, although upstream's .deb ships"
+    elog "it that way. Claude Desktop relies on the kernel user-namespace sandbox,"
+    elog "so CONFIG_USER_NS must be enabled. If it starts with a sandbox error,"
+    elog "enable that rather than passing --no-sandbox, which removes the sandbox."
+    elog ""
+    elog "~/.claude is SHARED WITH dev-util/claude-code-bin. Signing into this"
+    elog "application can change the command-line tool's login state."
+    elog ""
+    elog "Cowork is not usable here: it needs qemu, virtiofsd and an OVMF firmware"
+    elog "image, and no synced repository packages all three."
+}
+
+pkg_postrm() {
+    freedesktop-desktop_pkg_postrm
+    gtk-icon-cache_pkg_postrm
+}
