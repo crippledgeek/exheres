@@ -1,0 +1,112 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+# The package name follows Gentoo's sec-keys/openpgp-keys-* convention, since
+# Exherbo has no sec-keys category and no standalone key package of its own.
+
+SUMMARY="Anthropic's OpenPGP key for Claude Code release signatures"
+DESCRIPTION="
+The public key Anthropic signs Claude Code release manifests with. Packaging it
+rather than fetching it at bump time is the point: the key arrives once, its
+fingerprint is asserted at build time and its bytes are pinned by this
+package's Manifest, so trust is established in a reviewed commit instead of
+being re-established from the network every time a version is bumped.
+
+Nothing consumes this automatically. Exherbo has no verify-sig equivalent, so
+it is read by hand when bumping [[ dev-util/claude-code-bin ]]: verify
+manifest.zst.json.sig against this key, then take the per-platform checksum
+from the manifest it signs and record it in that package's Manifest.
+"
+HOMEPAGE="https://code.claude.com/docs/en/setup"
+
+# Versioned by the key's own creation date, 2026-03-30, which is Gentoo's
+# convention for these packages and the only date the key itself carries.
+#
+# WHY UPSTREAM'S URL AND NOT A BY-FINGERPRINT ONE. Gentoo's sec-keys packages
+# put the fingerprint in the URL where the source allows it, either
+# keys.openpgp.org/vks/v1/by-fingerprint/<fpr> or keybase's
+# ?fingerprint=<fpr>, so the request constrains the response and a reviewer
+# reads the fingerprint in the diff. That does not work for this key.
+# keys.openpgp.org does hold it, 854 bytes at HTTP 200 on 2026-12-30, but
+# serves it stripped of user ids, and a show-only import of that copy reports
+# no usable primary key. GnuPG needs the uids, which is the failure Gentoo's
+# own guide warns about. So the fetch is from Anthropic and the assertion in
+# src_install carries the weight the URL cannot.
+#
+# For the record, Gentoo asserts nothing at build time here: the eclass
+# documents that it provides no way to verify an installed key's authenticity
+# and leaves it to the maintainer, and sec-keys/openpgp-keys-python-20260805
+# concatenates six fetched files and installs them unchecked. This package is
+# deliberately stricter. Note the corollary for any future multi-key package:
+# the one-primary-key assertion below is right only because this file holds
+# one key, and the general form is to assert the whole expected set.
+#
+# The re-export src_install installs is byte-identical to the file this URL
+# serves, same sha256 bd70a5e4..., checked 2026-12-30. It only diverges if
+# the fetched file ever carries anything beyond the asserted key.
+DOWNLOADS="https://downloads.claude.ai/keys/claude-code.asc -> ${PNV}.asc"
+
+LICENCES="all-rights-reserved"
+SLOT="0"
+PLATFORMS="~amd64 ~armv8"
+MYOPTIONS=""
+
+DEPENDENCIES="
+    build:
+        app-crypt/gnupg[>=2.1.23] [[ description = [ Reads the key back for the assertions in src_install; --import-options show-only needs 2.1.23 ] ]]
+"
+
+# The fingerprint Anthropic documents, and the whole reason this package
+# exists. Asserted below rather than trusted.
+CLAUDE_CODE_KEY_FINGERPRINT="31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
+
+# Nothing is unpacked, so the default ${WORKBASE}/${PNV} would not exist and
+# the phase would die on a cd into it.
+WORK="${WORKBASE}"
+
+src_unpack() {
+    # A bare .asc is not an archive. Installed straight from FETCHEDDIR.
+    :
+}
+
+src_install() {
+    # Without this the package would install whatever key the URL serves,
+    # which defeats its purpose entirely: the Manifest pins the bytes fetched
+    # once, but only the fingerprint says those bytes are Anthropic's key. If
+    # upstream ever rotates, this fails the build loudly instead of quietly
+    # installing a different key that everything downstream would then trust.
+    local gnupghome="${TEMP}"/gnupg fp pubs
+    edo mkdir -p "${gnupghome}"
+    edo chmod 700 "${gnupghome}"
+
+    # Count the primary keys BEFORE trusting any fingerprint. Reading the first
+    # fpr record alone would certify the first key in the file while the whole
+    # file got installed, so a file carrying Anthropic's key followed by
+    # anyone else's would pass the assertion and install both.
+    pubs=$(gpg --homedir "${gnupghome}" --batch --no-autostart --with-colons \
+            --import-options show-only --import "${FETCHEDDIR}"/${PNV}.asc \
+            | grep -c '^pub:')
+    [[ ${pubs} == 1 ]] \
+        || die "expected exactly one primary key in the key file, found ${pubs}"
+
+    fp=$(gpg --homedir "${gnupghome}" --batch --no-autostart --with-colons \
+            --import-options show-only --import "${FETCHEDDIR}"/${PNV}.asc \
+            | awk -F: '/^fpr:/ { print $10 ; exit }')
+    [[ -n ${fp} ]] || die "could not read a fingerprint out of the key"
+    [[ ${fp} == "${CLAUDE_CODE_KEY_FINGERPRINT}" ]] \
+        || die "key fingerprint is ${fp}, expected ${CLAUDE_CODE_KEY_FINGERPRINT}"
+
+    # Install a re-export of the asserted key rather than the bytes fetched, so
+    # what lands on disk is by construction the one key the assertion passed
+    # on, carrying nothing that rode along with it.
+    edo gpg --homedir "${gnupghome}" --batch --no-autostart \
+        --import "${FETCHEDDIR}"/${PNV}.asc
+    edo gpg --homedir "${gnupghome}" --batch --no-autostart --armor \
+        --output "${TEMP}"/anthropic-claude-code.asc \
+        --export "${CLAUDE_CODE_KEY_FINGERPRINT}"
+    [[ -s ${TEMP}/anthropic-claude-code.asc ]] || die "the re-export is empty"
+
+    # doins, never newins: new* stages through ${TEMP}/<newname> and rm -rf's
+    # it first, which would destroy the re-export written just above.
+    insinto /usr/share/openpgp-keys
+    doins "${TEMP}"/anthropic-claude-code.asc
+}
