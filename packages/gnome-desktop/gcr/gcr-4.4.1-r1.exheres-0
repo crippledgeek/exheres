@@ -1,0 +1,80 @@
+# Copyright 2014 Marc-Antoine Perennou <Marc-Antoine@Perennou.com>
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require gcr
+
+LICENCES="GPL-2"
+SLOT="4"
+PLATFORMS="~amd64 ~armv8 ~x86"
+MYOPTIONS="
+    gobject-introspection
+    gtk-doc [[ requires = gobject-introspection ]]
+    gtk4 [[ description = [ Build the GTK4 widget library and utilities. Upstream makes this optional; without it gcr is the crypto and parsing library alone ] ]]
+    ssh-agent [[ description = [ An alternative to the ssh-agent provided by gnome-keyring. Disable this to use the one from gnome-keyring, openssh or gnupg ] ]]
+    systemd
+    vapi [[ requires = gobject-introspection ]]
+"
+
+DEPENDENCIES="
+    build:
+        dev-lang/python:*[>=3.4]
+        sys-devel/gettext
+        virtual/pkg-config
+        gobject-introspection? ( gnome-desktop/gobject-introspection:1[>=1.34.0] )
+        gtk-doc? ( dev-doc/gi-docgen[>=1.9] )
+    build+run:
+        app-crypt/gnupg
+        dev-libs/glib:2[>=2.74.0][gobject-introspection(+)?]
+        dev-libs/libgcrypt[>=1.4.5]
+        dev-libs/libsecret:1[>=0.20]
+        dev-libs/p11-kit:1[>=0.19.0]
+        sys-apps/dbus
+        x11-libs/pango
+        gtk4? ( x11-libs/gtk:4.0 )
+        systemd? ( sys-apps/systemd )
+        !gnome-desktop/gnome-keyring:1[<3.3] [[
+            description = [ gcr is now in a separate package, was part of gnome-keyring before ]
+            resolution = uninstall-blocked-after
+        ]]
+        !gnome-desktop/gcr:0[<3.41.1-r1] [[
+            description = [ gcr:0 used to install gcr-ssh-agent which is now ship with gcr:4 ]
+            resolution = upgrade-blocked-before
+        ]]
+"
+
+MESON_SRC_CONFIGURE_PARAMS=(
+    '-Dcrypto=libgcrypt'
+    '-Dssh_agent=true'
+)
+MESON_SRC_CONFIGURE_OPTION_SWITCHES=(
+    'gobject-introspection introspection'
+    'gtk-doc gtk_doc'
+    'gtk4'
+    'ssh-agent ssh_agent'
+    'vapi'
+)
+MESON_SRC_CONFIGURE_OPTION_FEATURES=(
+    systemd
+)
+
+src_prepare() {
+    meson_src_prepare
+
+    # Disable failing tests
+    # 'asn1': expected to fail but prints a warning and succeeds (4.1.0)
+    edo sed \
+        -e "/'asn1'/d" \
+        -i egg/meson.build
+    # 'gnupg-key': expected to fail but prints a warning and succeeds (4.1.0)
+    # 'process' (ssh-agent-process): Hangs / times out when run in sydbox
+    # 'service' (ssh-agent-service): Doesn't respect $TEMP, tries to create a socket in /tmp
+    # 'ssh-askpass': Inconsistent failures when run in sydbox
+    edo sed \
+        -e "/'gnupg-key'/d" \
+        -e "/'process'/d" \
+        -e "/'service'/d" \
+        -e "/'ssh-askpass'/d" \
+        -i gcr/meson.build
+}
+
