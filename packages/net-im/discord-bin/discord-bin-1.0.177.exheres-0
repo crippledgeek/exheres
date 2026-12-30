@@ -72,6 +72,7 @@ DEPENDENCIES="
         dev-libs/nspr
         dev-libs/nss
         media-libs/fontconfig
+        media-sound/pulseaudio [[ description = [ discord_voice links libpulse.so.0 directly; the client library is enough, no daemon is required ] ]]
         net-print/cups
         sys-apps/dbus
         sys-apps/util-linux

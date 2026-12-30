@@ -158,9 +158,10 @@ net-im/discord-bin-1.0.177
 	pkg_postinst advice is not carried over; different advice replaces it,
 	covering the sandbox and the pin. Of the three things Gentoo
 	recommends there, the emoji font is a suggestion: dependency here
-	instead; the sound server is dropped deliberately, because
-	sys-sound/alsa-lib is already a run dependency and anything beyond it
-	is a property of the desktop rather than of Discord; and the KWin
+	instead; the sound server is dropped but the client library is not,
+	because discord_voice links libpulse.so.0 directly, so
+	media-sound/pulseaudio is a run dependency, satisfied by this
+	repository's client-only revision with no daemon; and the KWin
 	screencast note has no analogue, because the masters carry no
 	kde-plasma.
 
