@@ -39,21 +39,53 @@ LICENCES="all-rights-reserved"
 SLOT="0"
 PLATFORMS="~amd64 ~armv8"
 
-# Every option below is a Recommends in upstream's own control file. The hard
-# Depends are unconditional in DEPENDENCIES.
+# WHAT IS OPTIONAL HERE IS DECIDED BY THE ELF, NOT BY UPSTREAM'S CONTROL FILE.
+# Debian lists libnotify, libsecret, libXtst, PipeWire and the portal under
+# Depends, but none of them appears in the binary's NEEDED set, read off this
+# exact release with readelf:
 #
-# NOT OFFERED, and the reason is the fourth exclusion class: Cowork needs qemu,
-# virtiofsd and an EDK2/OVMF firmware image. ovmf and edk2 are packaged in no
-# Exherbo repository at all, and qemu and virtiofsd exist only in ::virtualization
-# and ::mixi, neither of them synced here. An option that cannot be satisfied is
-# worse than no option, so Cowork is left to whoever adds those repositories.
+#   libasound libatk libatk-bridge libatspi libcairo libcups libdbus-1
+#   libexpat libgbm libgio libglib libgobject libgtk-3 libnspr4 libnss3
+#   libnssutil3 libpango libsmime3 libudev libX11 libxcb libXcomposite
+#   libXdamage libXext libXfixes libxkbcommon libXrandr
+#
+# Everything in that list is unconditional below, because without it the
+# application does not start. Everything Debian declares that is NOT in it is
+# dlopened or reached through a helper, so its absence costs a feature rather
+# than the program, which is what an option is for. Note which way round that
+# puts audio and printing: libasound and libcups ARE linked, so they are not
+# options, which is the opposite of what the Recommends list suggests.
+#
+# NOT OFFERED, the fourth exclusion class: Cowork needs qemu, virtiofsd and an
+# EDK2/OVMF firmware image. ovmf and edk2 are in no Exherbo repository at all,
+# and qemu and virtiofsd only in ::virtualization and ::mixi, neither synced
+# here. Gentoo gates all three behind a cowork flag and bridges Debian's
+# firmware paths with compat symlinks into /usr/share/OVMF; that is the shape
+# to copy if those packages ever arrive.
 MYOPTIONS="
-    alsa [[ description = [ Audio playback through ALSA ] ]]
-    appindicator [[ description = [ Tray icon through the Ayatana application-indicator protocol ] ]]
-    keyring [[ description = [ Store credentials in the GNOME keyring; libsecret itself is a hard dependency ] ]]
-    ssh [[ description = [ Helpers for remote and sandboxed sessions: the bundled askpass, socat and bubblewrap ] ]]
-
     ( platform: amd64 armv8 )
+    ( providers: eudev systemd ) [[ number-selected = exactly-one ]]
+    appindicator [[
+        description = [ Tray icon through the Ayatana application-indicator protocol ]
+    ]]
+    keyring [[
+        description = [ Keep credentials in a secret-service keyring through libsecret, rather than in a file ]
+    ]]
+    notifications [[
+        description = [ Desktop notifications, which dlopen libnotify rather than linking it ]
+    ]]
+    portal [[
+        description = [ File dialogs and screen sharing through xdg-desktop-portal; a backend is needed as well ]
+    ]]
+    screencast [[
+        description = [ Screen capture through PipeWire ]
+    ]]
+    shortcuts [[
+        description = [ Global shortcuts on X11 through libXtst; native Wayland uses the GlobalShortcuts portal instead ]
+    ]]
+    ssh [[
+        description = [ Remote and sandboxed session helpers: the bundled askpass, openssh, socat and bubblewrap ]
+    ]]
 "
 
 RESTRICT="mirror strip test"
@@ -62,31 +94,52 @@ DEPENDENCIES="
     run:
         app-misc/ca-certificates
         dev-libs/at-spi2-core
-        dev-libs/libsecret:1
+        dev-libs/expat
+        dev-libs/glib:2
+        dev-libs/nspr
         dev-libs/nss
-        media/pipewire
-        sys-apps/util-linux
-        sys-apps/xdg-desktop-portal
+        net-print/cups
+        sys-apps/dbus
         sys-libs/glibc
+        sys-libs/libgcc:*
+        sys-sound/alsa-lib
         x11-apps/xdg-utils
-        x11-dri/libdrm
         x11-dri/mesa
+        x11-libs/cairo
         x11-libs/gtk+:3
-        x11-libs/libnotify
+        x11-libs/libX11
+        x11-libs/libXcomposite
+        x11-libs/libXdamage
+        x11-libs/libXext
+        x11-libs/libXfixes
+        x11-libs/libXrandr
         x11-libs/libxcb
-        x11-libs/libXtst
-        alsa? ( sys-sound/alsa-lib )
+        x11-libs/libxkbcommon
+        x11-libs/pango
         appindicator? ( dev-libs/libayatana-appindicator )
-        keyring? ( gnome-desktop/gnome-keyring )
+        keyring? ( dev-libs/libsecret:1 )
+        notifications? ( x11-libs/libnotify )
+        portal? ( sys-apps/xdg-desktop-portal )
+        providers:eudev? ( sys-apps/eudev )
+        providers:systemd? ( sys-apps/systemd )
+        screencast? ( media/pipewire )
+        shortcuts? ( x11-libs/libXtst )
         ssh? (
             net-misc/openssh
             net-misc/socat
             sys-apps/bubblewrap
         )
     suggestion:
-        sys-apps/xdg-desktop-portal-gtk [[
-            description = [ A portal backend, needed for file dialogs and screen sharing ]
-        ]]
+        keyring? (
+            gnome-desktop/gnome-keyring [[
+                description = [ A secret-service daemon, without which libsecret has nothing to talk to ]
+            ]]
+        )
+        portal? (
+            sys-apps/xdg-desktop-portal-gtk [[
+                description = [ A portal backend, without which the portal itself does nothing ]
+            ]]
+        )
 "
 
 WORK="${WORKBASE}"
@@ -175,15 +228,34 @@ pkg_postinst() {
     gtk-icon-cache_pkg_postinst
 
     elog "chrome-sandbox is deliberately not setuid, although upstream's .deb ships"
-    elog "it that way. Claude Desktop relies on the kernel user-namespace sandbox,"
-    elog "so CONFIG_USER_NS must be enabled. If it starts with a sandbox error,"
-    elog "enable that rather than passing --no-sandbox, which removes the sandbox."
+    elog "it that way and Gentoo's ebuild sets 4711. Claude Desktop relies on the"
+    elog "kernel user-namespace sandbox, so CONFIG_USER_NS must be enabled. If it"
+    elog "starts with a sandbox error, enable that rather than passing --no-sandbox,"
+    elog "which removes the sandbox altogether."
     elog ""
     elog "~/.claude is SHARED WITH dev-util/claude-code-bin. Signing into this"
-    elog "application can change the command-line tool's login state."
+    elog "application can change the command-line tool's login state. Console API"
+    elog "keys are not accepted here; sign in with a subscription or with SSO."
     elog ""
-    elog "Cowork is not usable here: it needs qemu, virtiofsd and an OVMF firmware"
-    elog "image, and no synced repository packages all three."
+    elog "Upstream targets XWayland. Set CLAUDE_USE_WAYLAND=1 for native Wayland,"
+    elog "where global shortcuts then need the GlobalShortcuts portal rather than"
+    elog "the X11 path behind the shortcuts option."
+
+    if ! option keyring ; then
+        elog ""
+        elog "Built without the keyring option, so credentials are kept in a file"
+        elog "under ~/.config rather than in a secret-service keyring."
+    fi
+
+    if option portal ; then
+        elog ""
+        elog "xdg-desktop-portal needs a BACKEND to do anything. Install"
+        elog "sys-apps/xdg-desktop-portal-gtk, -gnome or -kde to match your desktop."
+    fi
+
+    elog ""
+    elog "Cowork is not available in this package: it needs qemu, virtiofsd and an"
+    elog "OVMF firmware image, and no synced repository packages all three."
 }
 
 pkg_postrm() {
