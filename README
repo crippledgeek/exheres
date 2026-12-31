@@ -603,8 +603,8 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 
 	A third round added four more assertions on the desktop entry and two on
 	the archive, and they are
-	proved the same way. It dies if any Exec line carries a Chromium
-	sandbox-disabling switch, which closed a real hole: Exec=claude-desktop
+	proved the same way. It dies if any Exec line carries an argument this
+	package has not reviewed, which closed a real hole: Exec=claude-desktop
 	--no-sandbox routes through the launcher, leaves chrome-sandbox at 0755 and
 	satisfied every other assertion here while making every launch unsandboxed.
 	It dies if the entry is D-Bus activatable or carries a TryExec that is not
@@ -628,18 +628,43 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	cannot be, since it needs armv8 to reach. The rest are preconditions rather
 	than guards against a bump, and are recorded here as unproved: the setsid
 	path test in src_prepare, the floor on the Exec count, the arm that fires
-	when the entry carries no MimeType line, and the one that fires when the
-	archive's usr/share holds no directories at all.
+	when the entry does not carry exactly one MimeType line, the arm that fires
+	when it stops registering the claude:// scheme, and the pinned directory set
+	for the archive's usr/lib, which is the same predicate as the usr/share one
+	that did fire on its first run.
 
 	A fourth round replaced the sandbox-switch guard, which had been a blocklist
 	of four Chromium switch names. A blocklist over a file somebody else
 	controls can only name what has already been thought of, and four switches
-	walked past it, measured: --disable-seccomp-filter-sandbox, and
+	walked past it, measured: --disable-seccomp-filter-sandbox,
 	--renderer-cmd-prefix, --gpu-launcher and --browser-subprocess-path, which
 	are worse than --no-sandbox because they replace or wrap the subprocess
 	binary outright. It is an allowlist over the Exec tokens now, the same
 	shape as the MIME check, so anything unrecognised stops the build. The real
-	entry passes and all five die.
+	entry passes, and those four plus --no-sandbox all die.
+
+	A fifth round found the same hole a third time, in the key rather than the
+	value. Every guard on the desktop entry read it with a ^Key= grep. The
+	specification says space around the equals sign is ignored and GLib
+	implements that, plus leading indentation, so "Exec = claude-desktop
+	--no-sandbox %U" and an indented "  Exec=..." are read back in full by the
+	parser behind update-desktop-database, gio launch and every GTK desktop and
+	were seen by none of the greps. Measured against g_key_file_get_value
+	directly rather than from the specification. TryExec and DBusActivatable
+	failed open the same way, since an empty first grep makes the negated
+	pipeline pass. Every key match tolerates both spellings now, and values are
+	taken with a shortest-match strip that survives the spaces. Proved: the real
+	entry passes; the spaced key, the indented key, and a file whose main line
+	is clean while one action group is reformatted all die naming the switch.
+
+	That round also found a guard that had been weakened rather than
+	strengthened. A grep -m1 had been added to the MimeType check to handle a
+	duplicate key; GLib resolves a duplicate to the last occurrence, so reading
+	the first validated a superseded line while the honoured one claimed
+	x-scheme-handler/http. It asserts exactly one MimeType line now and does not
+	depend on resolution order. And the launcher's own exec line was matched by
+	prefix, so --no-sandbox appended to it passed; it is whole-line equality
+	now, which also pins the forwarded arguments.
 
 	The mode assertion excludes symlinks. A symlink's own mode is always 0777
 	and is never consulted by the kernel, so including them could only ever

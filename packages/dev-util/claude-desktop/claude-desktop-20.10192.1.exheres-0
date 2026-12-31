@@ -23,7 +23,8 @@ because extraction never runs postinst. THE MIME TYPES ARE, by a different
 route: upstream's desktop entry carries them on its MimeType line, this package
 installs that file as shipped, and freedesktop-desktop_pkg_postinst runs
 update-desktop-database over it. One of the three is the x-scheme-handler/claude
-URL handler, which the entry's own three actions depend on, so it is kept rather
+URL handler, which is what lets a claude:// link from another application reach
+this one, so it is kept rather
 than stripped; ::desktop ships chromium, firefox and thunderbird registering
 scheme handlers the same way.
 "
@@ -242,15 +243,15 @@ src_prepare() {
     # file that was never installed. Both measured. Anchoring on ^exec also
     # establishes the order of the two substitutions and that the launcher
     # execs at all rather than backgrounding.
-    edo grep -q "^exec /usr/$(exhost --target)/bin/setsid --wait --fork ${CLAUDE_DEST}/${PN}\([[:space:]]\|$\)" \
+    edo grep -qxF "exec /usr/$(exhost --target)/bin/setsid --wait --fork ${CLAUDE_DEST}/${PN} \"\$@\"" \
         "${TEMP}"/${PN}
     ! grep -q '@@' "${TEMP}"/${PN} \
         || die "an unsubstituted placeholder remains in the launcher"
 
     # A syntax check by /bin/sh itself, named explicitly rather than as sh,
     # which would resolve through the build environment's PATH and could test an
-    # interpreter that will never run this file. Where /bin/sh is bash, as that
-    # is bash, as on Exherbo, this is literally bash -n and catches no bashism
+    # interpreter that will never run this file. Where /bin/sh is bash, as on
+    # Exherbo, this is literally bash -n and catches no bashism
     # at all; it still catches a plain syntax error, which is what it is for.
     # Measured, not assumed: a bash array in this file passes sh -n here.
     edo /bin/sh -n "${TEMP}"/${PN}
@@ -328,7 +329,7 @@ src_install() {
     # Symlinks are counted as well as regular files: doexe and doins dereference
     # them, so a dropped link is invisible to a -type f count, and Chromium trees
     # do ship top-level .so links in some builds.
-    local in_archive in_image share_archive share_image share_dirs
+    local in_archive in_image share_archive share_image share_dirs lib_dirs
     in_archive=$(find "${WORK}"/usr/lib/${PN} -maxdepth 1 \( -type f -o -type l \) | wc -l)
     in_image=$(find "${IMAGE}${CLAUDE_DEST}" -maxdepth 1 \( -type f -o -type l \) | wc -l)
     [[ ${in_archive} -eq ${in_image} ]] \
@@ -348,9 +349,10 @@ src_install() {
     # sixth appearing is a build failure instead of a silent omission. The
     # first run of this assertion caught the expectation being wrong, which is
     # the whole argument for writing it.
+    lib_dirs=$(find "${WORK}"/usr/lib/${PN} -maxdepth 1 -mindepth 1 -type d -printf '%f\n' | sort | tr '\n' ' ')
+    [[ ${lib_dirs} == "locales resources " ]] \
+        || die "the archive's usr/lib/${PN} now holds the directories ${lib_dirs}rather than locales and resources, so something new is present and is not being installed"
     share_dirs=$(find "${WORK}"/usr/share -maxdepth 1 -mindepth 1 -type d -printf '%f\n' | sort | tr '\n' ' ')
-    [[ -n ${share_dirs} ]] \
-        || die "${WORK}/usr/share holds no directories at all, so the archive layout has changed"
     [[ ${share_dirs} == "applications doc icons lintian pixmaps " ]] \
         || die "the archive's usr/share now holds ${share_dirs}rather than the five expected, so something new is present and is not being installed"
 
@@ -408,7 +410,7 @@ src_install() {
     # startx session. The entry currently has a main Exec and three actions, and
     # the assertion below is deliberately indifferent to how many there are.
     local entry exec_count bad_exec exec_line exec_token mime mime_type
-    local -a exec_tokens
+    local -a exec_tokens mime_types
     entry="${IMAGE}"/usr/share/applications/com.anthropic.Claude.desktop
     [[ -f ${entry} ]] || die "the desktop entry was not installed"
 
@@ -418,9 +420,18 @@ src_install() {
     # fifth action is added alongside four good lines. Both were measured. It
     # also fails on a harmless upstream reformat, and the reflex fix for that
     # is to bump the number, which retires the guard.
-    exec_count=$(grep -c '^Exec=' "${entry}")
+    # Every key match below tolerates leading indentation and space around the
+    # equals sign, because the specification says both are ignored and GLib
+    # implements both. Measured against g_key_file_get_value: "Exec = claude-
+    # desktop --no-sandbox %U" and an indented "  Exec=..." are read back in
+    # full by the parser behind update-desktop-database, gio launch and every
+    # GTK desktop, while a ^Exec= grep sees neither. A guard has to read what
+    # the consumer reads. Values are taken with #*= rather than #Exec=, since
+    # the shortest-match strip has to survive the spaces too.
+    exec_count=$(grep -c '^[[:space:]]*Exec[[:space:]]*=' "${entry}")
     [[ ${exec_count} -ge 1 ]] || die "the desktop entry has no Exec line at all"
-    bad_exec=$(grep '^Exec=' "${entry}" | grep -v "^Exec=${PN}\([[:space:]]\|$\)")
+    bad_exec=$(grep '^[[:space:]]*Exec[[:space:]]*=' "${entry}" \
+        | grep -v "^[[:space:]]*Exec[[:space:]]*=[[:space:]]*${PN}\([[:space:]]\|$\)")
     [[ -z ${bad_exec} ]] \
         || die "the desktop entry has an Exec line that does not go through the ${PN} launcher: ${bad_exec}"
 
@@ -445,7 +456,7 @@ src_install() {
     # Same shape as the MimeType loop below: anything unrecognised stops the
     # build for review. read -ra rather than an unquoted for, which would glob.
     while IFS= read -r exec_line ; do
-        read -ra exec_tokens <<<"${exec_line#Exec=}"
+        read -ra exec_tokens <<<"${exec_line#*=}"
         for exec_token in "${exec_tokens[@]}" ; do
             case ${exec_token} in
                 ${PN}|%[uUfF]) ;;
@@ -453,16 +464,17 @@ src_install() {
                 *) die "the desktop entry's Exec line carries an argument this package has not reviewed, so the launch is not known to be sandboxed: ${exec_token} in ${exec_line}" ;;
             esac
         done
-    done < <(grep '^Exec=' "${entry}")
+    done < <(grep '^[[:space:]]*Exec[[:space:]]*=' "${entry}")
 
     # Exec is not the only route in. A D-Bus activatable entry is started through
     # org.freedesktop.Application rather than Exec, so the launcher and the new
     # session are never reached, and whether a given desktop falls back to Exec
     # is implementation-dependent, which is the worst shape: the bug returns on
     # some desktops and not others with no build failure anywhere.
-    ! grep -q '^DBusActivatable=true' "${entry}" \
+    ! grep -q '^[[:space:]]*DBusActivatable[[:space:]]*=[[:space:]]*true' "${entry}" \
         || die "the desktop entry is D-Bus activatable, which bypasses the ${PN} launcher"
-    ! grep '^TryExec=' "${entry}" | grep -qv "^TryExec=${PN}[[:space:]]*$" \
+    ! grep '^[[:space:]]*TryExec[[:space:]]*=' "${entry}" \
+        | grep -qv "^[[:space:]]*TryExec[[:space:]]*=[[:space:]]*${PN}[[:space:]]*$" \
         || die "the desktop entry has a TryExec that is not ${PN}"
 
     # The MIME claim is checked element by element rather than as one literal
@@ -470,9 +482,11 @@ src_install() {
     # nothing, and the reflex fix for that is to paste the new line in, which
     # retires the guard exactly the way bumping the Exec count would have. This
     # passes a reorder and dies on anything added.
-    mime=$(grep -m1 '^MimeType=' "${entry}") \
-        || die "the desktop entry no longer carries a MimeType line"
-    for mime_type in $(echo "${mime#MimeType=}" | tr ';' ' ') ; do
+    [[ $(grep -c '^[[:space:]]*MimeType[[:space:]]*=' "${entry}") -eq 1 ]] \
+        || die "the desktop entry does not carry exactly one MimeType line; GLib resolves a duplicate key to the last occurrence and the check below reads one line"
+    mime=$(grep '^[[:space:]]*MimeType[[:space:]]*=' "${entry}")
+    IFS=';' read -ra mime_types <<<"${mime#*=}"
+    for mime_type in "${mime_types[@]}" ; do
         case ${mime_type} in
             x-scheme-handler/claude|application/vnd.anthropic.mcpb|application/vnd.anthropic.skill) ;;
             *) die "the desktop entry claims an unexpected MIME type and must be reviewed before this bump ships: ${mime_type}" ;;
