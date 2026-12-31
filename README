@@ -251,6 +251,110 @@ app-crypt/openpgp-keys-anthropic-claude-code-20260330
 	out of the manifest it signs and record that in claude-code-bin's
 	Manifest.
 
+app-virtualization/edk2-ovmf-202611
+
+	UEFI firmware images for virtual machines, built from TianoCore EDK II.
+	Written because dev-util/claude-desktop needs an OVMF image for its
+	Cowork microVM and no official repository packages one. The only other
+	Exherbo packaging of it is in the unofficial ::CleverCloud, whose
+	structure this is derived from, so that author's copyright line is kept
+	above ours.
+
+	It installs to /usr/share/OVMF under both the plain and the _4M names.
+	That is not a style choice. The cowork-linux-helper binary inside
+	claude-desktop has /usr/share/OVMF/OVMF_CODE.fd and
+	/usr/share/OVMF/OVMF_CODE_4M.fd compiled into it, while the reference
+	package installs to /usr/share/ovmf/X64, which nothing looks in. Both
+	flash sizes are therefore built. The dsc defaults FD_SIZE_IN_KB to 4096,
+	so the plain build is the 4 MB image and the 2 MB one needs FD_SIZE_2MB
+	passed explicitly.
+
+	Twenty-five options, twenty-four of them backed by a build macro and
+	derived by reading every DEFINE reachable from OvmfPkgX64.dsc. The
+	seven that are not genuine choices are named in the exheres with the
+	reason each is excluded. Every macro that applies is passed explicitly
+	on the build line, so for those the dsc's own defaults never reach the
+	build and the options file is the only thing deciding what ends up in
+	the image.
+
+	An exheres cannot set an option default and nothing is shipped that
+	could, so on a fresh install all twenty-five are OFF, which is not what
+	upstream builds. To reproduce what OvmfPkgX64.dsc and its includes set
+	for themselves, enable exactly these:
+
+		app-virtualization/edk2-ovmf cc-measurement shell sdcard tpm1 \
+		    network network-snp network-vlan network-ip4 network-iscsi \
+		    network-iscsi-md5 network-pxe-boot network-allow-http-connections
+
+	Upstream leaves every other macro FALSE. Be clear about what that set
+	is, because these images land at the paths every qemu and libvirt guest
+	on the host reads, so it becomes the host's default firmware: it has TPM
+	1.2 and confidential-computing measurement, and a network stack with
+	iSCSI and legacy PXE. Plain HTTP is permitted too, though with the HTTP
+	drivers and HTTP boot both off nothing in that build uses it. It has
+	no Secure Boot, no SMM, no TPM 2.0 and no standalone management mode.
+	With no options enabled at all it has none of them and no network stack
+	either. Nothing here enrols Secure Boot keys; the shipped variable store
+	is upstream's empty template, so a secure-boot build comes up in setup
+	mode until keys are enrolled, which is the user's own step.
+
+	secure-boot is the one option not free to set on its own. Without smm the
+	variable store is plain flash the guest can rewrite, so the firmware would
+	report Secure Boot while the key database stayed editable from inside the
+	guest. Enabling it without smm is refused at resolve time, before anything
+	is fetched. The combination is still reachable, because upstream supports
+	it: enable unsafe-varstore as well and it builds.
+
+	Those defaults are not the ones the network include suggests.
+	OvmfPkgX64.dsc sets seven network macros before including
+	NetworkPkg/NetworkDefines.dsc.inc, and every define in that include is
+	wrapped in !ifndef, so the platform's values win and the include only
+	supplies what the platform left unset. Reading the include alone enables
+	TLS, IPv6 and HTTP boot and disables iSCSI and plain HTTP connections,
+	all five the wrong way round.
+
+	That cuts both ways, so every default above was taken from the tier that
+	decides it rather than from whichever file mentions the macro. The TPM
+	pair is the case worth recording, because TPM 1.2 on and TPM 2.0 off at a
+	late-2026 tag reads like a transposition: OvmfTpmDefines.dsc.inc sets
+	TPM1_ENABLE TRUE and TPM2_ENABLE FALSE, and OvmfPkgX64.dsc defines
+	neither before including it, mentioning TPM only in a comment and in one
+	!if on TPM2_ENABLE. So the include's values are the effective ones and
+	the option line is right.
+
+	The submodule directories arrive empty, because a GitHub archive
+	tarball records submodule paths but not revisions. That is why
+	src_prepare rmdirs each one before linking the real tree in. The rmdir
+	only succeeds while the directory is empty, so it checks half the
+	assumption. The other half is unchecked, because ln -s succeeds
+	against a target that does not exist, so a changed upstream layout
+	would give a dangling link and fail later at compile time instead.
+	Five submodules are filled, being those this configuration compiles,
+	two from release tarballs and three from pinned commits. edk2 carries
+	others at this tag that are left empty; an unfilled one that a future
+	option needs fails the build loudly rather than silently. edk2 pins
+	openssl 3.5.7 and mbedtls 3.6.6 at this tag while the current series
+	heads are 3.5.10 and 3.6.8; those pins are upstream's and are not
+	bumped here.
+
+	The assertions guard every installed image, because a build can succeed
+	and still produce one of the wrong flash size, and that would surface
+	only as a guest failing to boot. Which files they check matters.
+	claude-desktop never opens the combined image: it opens OVMF_CODE_4M.fd
+	and derives the VARS name from it by replacing CODE with VARS in the
+	path. So for each flash size the combined image is asserted against its
+	expected total AND the CODE and VARS halves are asserted to sum to it.
+	Checking the combined size alone, as this package first did, would leave
+	both files that are actually loaded unguarded, and a mismatched pair
+	would pass. The halves are not pinned to fixed sizes, because the
+	division between code and variables is upstream's to move.
+
+	The two flash sizes are built in separate trees rather than one, with
+	the output directory discarded in between. The flash size reaches module
+	PCDs and edk2's AutoGen does not reliably invalidate every module when
+	only a -D macro changes, so a reused tree could leave 4 MB layout values
+	inside an image whose total size still came out right.
+
 Requirements
 ------------
 
@@ -292,6 +396,32 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	modules load, and nvidia-smi reports the card as an unprivileged
 	user. With every module unloaded and every device node removed,
 	nvidia-modprobe brings the driver up on demand without privileges.
+
+	edk2-ovmf builds and installs with the option set above. OVMF_4M.fd is
+	exactly 4 MB and OVMF.fd exactly 2 MB, their CODE and VARS halves sum to
+	those figures, and the package owns all six firmware images. The six
+	fetched artifacts match the Manifest by name, so nothing in the set is
+	downloaded outside paludis' verification.
+
+	Its assertions were proved to fire rather than merely to pass, by running
+	the block lifted out of the exheres against staged images: correct sizes
+	pass, a wrong combined size dies, a missing file dies, and a pair whose
+	CODE and VARS halves do not sum to a correctly sized combined image dies.
+	That last case is the one the earlier single assertion could not see and
+	is the one a consumer would actually load.
+
+	The secure-boot guard was proved the same way, through cave rather than a
+	harness. secure-boot without smm is refused at resolve time, before
+	anything is fetched, with the guard's own message; secure-boot with smm
+	resolves; and secure-boot with unsafe-varstore resolves. The guard is in
+	pkg_pretend rather than a requires annotation because the rule is a
+	disjunction, and paludis rejects one: requires = [ || ( smm
+	unsafe-varstore ) ] generates metadata and then fails verification with
+	"Name '||' is not a valid unprefixed choice name".
+
+	Both flash sizes were rebuilt in separate trees and came out byte for
+	byte identical to the images built when the two shared one, so the stale
+	tree hazard had not bitten here; the separation is insurance.
 
 	libglvnd-1.7.0-r1 unpacks, builds and installs.
 
@@ -343,6 +473,19 @@ Not verified:
 	The three Arch patches apply cleanly but their effects have not been
 	exercised here; 0002 concerns a hardware cursor crash and 0005 a
 	suspend path, neither of which has been reached on this machine.
+
+	No guest has booted the edk2-ovmf firmware, so what is established is
+	the build and the install rather than the firmware working. Its size
+	assertions have also not been proved to fire by deliberately breaking
+	them by a full rebuild; the proof above is the assertion block run
+	against staged files rather than a build made to produce a bad image.
+	The toolchain shim's guard has not fired either, though the shim
+	itself does run here: paludis sets a tool prefix of
+	x86_64-pc-linux-gnu-, all seven prefixed tools resolve, and the build
+	then invokes them through the shim under their plain names. Note that
+	exhost exists only inside the build environment, so running it from a
+	login shell reports an empty prefix by failing rather than by being
+	empty.
 
 	Nothing is tested on any other card, architecture or kernel.
 
