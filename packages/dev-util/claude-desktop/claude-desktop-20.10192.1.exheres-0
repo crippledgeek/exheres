@@ -119,6 +119,8 @@ MYOPTIONS="
 RESTRICT="mirror strip test"
 
 DEPENDENCIES="
+    build+run:
+        sys-apps/util-linux [[ note = [ for setsid, which the launcher calls rather than any binary linking against it; needed at build time as well, because src_prepare asserts its path before substituting it into the launcher ] ]]
     run:
         app-misc/ca-certificates [[ note = [ the trust store the binary reads; it references /etc/ssl/certs directly ] ]]
         dev-libs/at-spi2-core
@@ -128,7 +130,6 @@ DEPENDENCIES="
         dev-libs/nss
         net-print/cups
         sys-apps/dbus
-        sys-apps/util-linux [[ note = [ for setsid, which the launcher calls rather than any binary linking against it ] ]]
         sys-libs/glibc
         sys-libs/libgcc:*
         sys-sound/alsa-lib
@@ -233,12 +234,16 @@ src_prepare() {
     # the same reason: a placeholder that is renamed or added later would
     # otherwise ship verbatim, and the installed launcher would exec a relative
     # path resolved against the caller's working directory.
-    # Anchored on a word boundary rather than grep -F, which matches a substring:
-    # a launcher execing ${CLAUDE_DEST}/${PN}-bin would satisfy a plain -F check
-    # on ${CLAUDE_DEST}/${PN} while pointing at a file that was never installed.
-    # Measured. Same anchoring as the desktop-entry assertion in src_install.
-    edo grep -q "${CLAUDE_DEST}/${PN}\([[:space:]]\|$\)" "${TEMP}"/${PN}
-    edo grep -q "/usr/$(exhost --target)/bin/setsid[[:space:]]" "${TEMP}"/${PN}
+    # One check on the exec line itself, rather than two checks that the
+    # substituted paths appear somewhere in the file. Two separate greps are
+    # satisfied by a comment that happens to name either path, and grep -F is
+    # satisfied by a substring, so a launcher execing ${CLAUDE_DEST}/${PN}-bin
+    # passes a fixed-string check on ${CLAUDE_DEST}/${PN} while pointing at a
+    # file that was never installed. Both measured. Anchoring on ^exec also
+    # establishes the order of the two substitutions and that the launcher
+    # execs at all rather than backgrounding.
+    edo grep -q "^exec /usr/$(exhost --target)/bin/setsid --wait --fork ${CLAUDE_DEST}/${PN}\([[:space:]]\|$\)" \
+        "${TEMP}"/${PN}
     ! grep -q '@@' "${TEMP}"/${PN} \
         || die "an unsubstituted placeholder remains in the launcher"
 
@@ -317,14 +322,15 @@ src_install() {
     # this, adding a .pak or a graphics library when a build switches backend.
     # Counts rather than names, so the message points at the comparison to make
     # rather than pretending to know which file is new.
+    # No floor on the archive side: the six doexe and nine doins calls above are
+    # the floor, since an exheres do-function dies on a missing source, so this
+    # is never reached with an empty or absent archive directory.
     # Symlinks are counted as well as regular files: doexe and doins dereference
     # them, so a dropped link is invisible to a -type f count, and Chromium trees
     # do ship top-level .so links in some builds.
     local in_archive in_image share_archive share_image share_dirs
     in_archive=$(find "${WORK}"/usr/lib/${PN} -maxdepth 1 \( -type f -o -type l \) | wc -l)
     in_image=$(find "${IMAGE}${CLAUDE_DEST}" -maxdepth 1 \( -type f -o -type l \) | wc -l)
-    [[ ${in_archive} -ge 1 ]] \
-        || die "nothing was found under ${WORK}/usr/lib/${PN}, so the archive layout has changed"
     [[ ${in_archive} -eq ${in_image} ]] \
         || die "the archive has ${in_archive} top-level files and ${in_image} were installed; compare ${WORK}/usr/lib/${PN} against the doexe and doins lists above"
 
@@ -343,6 +349,8 @@ src_install() {
     # first run of this assertion caught the expectation being wrong, which is
     # the whole argument for writing it.
     share_dirs=$(find "${WORK}"/usr/share -maxdepth 1 -mindepth 1 -type d -printf '%f\n' | sort | tr '\n' ' ')
+    [[ -n ${share_dirs} ]] \
+        || die "${WORK}/usr/share holds no directories at all, so the archive layout has changed"
     [[ ${share_dirs} == "applications doc icons lintian pixmaps " ]] \
         || die "the archive's usr/share now holds ${share_dirs}rather than the five expected, so something new is present and is not being installed"
 
@@ -372,7 +380,12 @@ src_install() {
     # included as well as files: a world-writable directory lets any local
     # account replace libffmpeg.so and get execution as every user of the
     # application, and a -type f find cannot see it.
-    privileged=$(find "${IMAGE}" \( -perm /6000 -o -perm -2 \))
+    # Files and directories only. A symlink's own mode is always 0777 and is
+    # never consulted by the kernel, so including symlinks can only ever produce
+    # a false positive, and a false positive here is what would get this
+    # assertion weakened. Portage's check is files-only for its own reasons; the
+    # deliberate difference is the directories and the strictness, not this.
+    privileged=$(find "${IMAGE}" \( -type f -o -type d \) \( -perm /6000 -o -perm -2 \))
     [[ -z ${privileged} ]] \
         || die "a setuid, setgid or world-writable path was installed: ${privileged}"
 
@@ -394,7 +407,8 @@ src_install() {
     # build still succeeds, and the desktop-stopping bug returns silently on a
     # startx session. The entry currently has a main Exec and three actions, and
     # the assertion below is deliberately indifferent to how many there are.
-    local entry exec_count bad_exec bad_args mime mime_type
+    local entry exec_count bad_exec exec_line exec_token mime mime_type
+    local -a exec_tokens
     entry="${IMAGE}"/usr/share/applications/com.anthropic.Claude.desktop
     [[ -f ${entry} ]] || die "the desktop entry was not installed"
 
@@ -421,10 +435,25 @@ src_install() {
     # would still be 0755 and every other assertion here would still pass, so this
     # is the one bypass that defeats the package's central claim without tripping
     # anything. Switch names are Chromium's own.
-    bad_args=$(grep '^Exec=' "${entry}" | grep -e '--no-sandbox' -e '--disable-setuid-sandbox' \
-        -e '--disable-gpu-sandbox' -e '--disable-namespace-sandbox')
-    [[ -z ${bad_args} ]] \
-        || die "the desktop entry passes a Chromium sandbox-disabling switch: ${bad_args}"
+    # An allowlist over the tokens, not a blocklist of switch names. A blocklist
+    # over a file somebody else controls can only name what has already been
+    # thought of: --no-sandbox, --disable-setuid-sandbox, --disable-gpu-sandbox
+    # and --disable-namespace-sandbox were on it, and --disable-seccomp-filter-
+    # sandbox, --renderer-cmd-prefix, --gpu-launcher and --browser-subprocess-path
+    # all walked straight past it. Measured. The last three are worse than
+    # --no-sandbox, because they replace or wrap the subprocess binary outright.
+    # Same shape as the MimeType loop below: anything unrecognised stops the
+    # build for review. read -ra rather than an unquoted for, which would glob.
+    while IFS= read -r exec_line ; do
+        read -ra exec_tokens <<<"${exec_line#Exec=}"
+        for exec_token in "${exec_tokens[@]}" ; do
+            case ${exec_token} in
+                ${PN}|%[uUfF]) ;;
+                \"claude://*\"|claude://*) ;;
+                *) die "the desktop entry's Exec line carries an argument this package has not reviewed, so the launch is not known to be sandboxed: ${exec_token} in ${exec_line}" ;;
+            esac
+        done
+    done < <(grep '^Exec=' "${entry}")
 
     # Exec is not the only route in. A D-Bus activatable entry is started through
     # org.freedesktop.Application rather than Exec, so the launcher and the new
@@ -433,7 +462,7 @@ src_install() {
     # some desktops and not others with no build failure anywhere.
     ! grep -q '^DBusActivatable=true' "${entry}" \
         || die "the desktop entry is D-Bus activatable, which bypasses the ${PN} launcher"
-    ! grep '^TryExec=' "${entry}" | grep -qv "^TryExec=${PN}$" \
+    ! grep '^TryExec=' "${entry}" | grep -qv "^TryExec=${PN}[[:space:]]*$" \
         || die "the desktop entry has a TryExec that is not ${PN}"
 
     # The MIME claim is checked element by element rather than as one literal
@@ -441,7 +470,7 @@ src_install() {
     # nothing, and the reflex fix for that is to paste the new line in, which
     # retires the guard exactly the way bumping the Exec count would have. This
     # passes a reorder and dies on anything added.
-    mime=$(grep '^MimeType=' "${entry}") \
+    mime=$(grep -m1 '^MimeType=' "${entry}") \
         || die "the desktop entry no longer carries a MimeType line"
     for mime_type in $(echo "${mime#MimeType=}" | tr ';' ' ') ; do
         case ${mime_type} in
@@ -493,7 +522,9 @@ pkg_postinst() {
         elog "dependency can express. /dev/vhost-vsock is the thing to check for;"
         elog "without it the microVM cannot be reached, and note that existing"
         elog "is not the same as being readable by you. Starting a guest also"
-        elog "needs /dev/kvm."
+        elog "needs /dev/kvm. That requirement is upstream's own: the application"
+        elog "ships a localised error string telling the user it lacks permission"
+        elog "for /dev/kvm and to add themselves to the kvm group."
         elog ""
         elog "Both of those are host-wide grants, not per-application ones. The"
         elog "kvm group is given to the login and applies to everything that runs"

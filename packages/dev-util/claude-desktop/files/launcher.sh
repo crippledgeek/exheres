@@ -1,6 +1,6 @@
 #!/bin/sh
 # Launcher for dev-util/claude-desktop.
-# The install path below is substituted at build time.
+# The install path and the absolute path to setsid are substituted at build time.
 #
 # The application is started in a NEW SESSION, and that is the whole purpose of
 # this file. Claude Desktop resolves the user's environment by spawning

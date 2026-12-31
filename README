@@ -373,7 +373,7 @@ dev-util/claude-desktop-20.10192.1
 	writes an unconfined AppArmor profile, registers a GNOME Shell search
 	provider and claims three MIME types. The first two are not reproduced
 	here, because extraction never runs postinst. The MIME types are, by a
-	different route, and the earlier wording claiming otherwise was wrong.
+	different route.
 	Upstream's desktop entry carries them on its MimeType line, this package
 	installs that file as shipped, and freedesktop-desktop_pkg_postinst runs
 	update-desktop-database over it. One of the three is x-scheme-handler/claude,
@@ -439,7 +439,8 @@ dev-util/claude-desktop-20.10192.1
 	packaged for arm64 in any repository reachable from this one and the
 	application probes qemu-system-aarch64 on that platform in any case. The
 	qemu dependency pins [amd64], which is the option that builds the
-	x86_64-softmmu target, since the probe is one hardcoded binary path
+	x86_64-softmmu target, which is qemu.exlib line 382, since the probe is one
+	hardcoded binary path
 	rather than a search.
 
 	The /usr/bin entry is a launcher rather than upstream's symlink, because
@@ -587,17 +588,21 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	setuid file at the top, on a setgid file nested two directories down, and
 	on a world-writable one.
 
-	The launcher is this repository's own file rather than upstream's, and its
-	checks are positive as well as negative, because a negative one is only as
-	good as the convention it assumes. Each placeholder has to be present in
-	substituted form after the seds run, so a sed that silently matched nothing
-	dies whether the placeholder was renamed inside the @@ convention or out of
-	it. Both are anchored on a word boundary rather than matched as substrings:
-	a launcher execing a path one character longer than the installed binary
-	would satisfy a plain fixed-string check while pointing at a file that was
-	never installed. All four cases were measured.
+	The launcher is this repository's own file rather than upstream's, and the
+	positive check is one anchored match on the exec line rather than two
+	separate searches for the substituted paths. Two searches are satisfied by
+	a comment that happens to name either path, and a fixed-string search is
+	satisfied by a substring, so a launcher execing a path one character longer
+	than the installed binary would pass while pointing at a file that was
+	never installed. Anchoring on the exec line also establishes the order of
+	the two substitutions and that the launcher execs at all. Measured: the
+	real file passes; a sed that silently matched nothing dies, whether the
+	placeholder was renamed inside the @@ convention or out of it; a renamed
+	exec target dies; the exec line removed with both paths left in a comment
+	dies; and --wait dropped dies.
 
-	A third round added five more assertions on the desktop entry and they are
+	A third round added four more assertions on the desktop entry and two on
+	the archive, and they are
 	proved the same way. It dies if any Exec line carries a Chromium
 	sandbox-disabling switch, which closed a real hole: Exec=claude-desktop
 	--no-sandbox routes through the launcher, leaves chrome-sandbox at 0755 and
@@ -618,8 +623,29 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	and a lintian override, deliberately left out. The expectation written into
 	the assertion was wrong and the assertion caught it inside one build.
 
-	One assertion was not proved and cannot be on this machine: the
-	pkg_pretend guard refusing cowork off amd64 needs armv8 to reach it.
+	Not every predicate in the package has been made to fire. The ones that
+	have are listed above. The pkg_pretend guard refusing cowork off amd64
+	cannot be, since it needs armv8 to reach. The rest are preconditions rather
+	than guards against a bump, and are recorded here as unproved: the setsid
+	path test in src_prepare, the floor on the Exec count, the arm that fires
+	when the entry carries no MimeType line, and the one that fires when the
+	archive's usr/share holds no directories at all.
+
+	A fourth round replaced the sandbox-switch guard, which had been a blocklist
+	of four Chromium switch names. A blocklist over a file somebody else
+	controls can only name what has already been thought of, and four switches
+	walked past it, measured: --disable-seccomp-filter-sandbox, and
+	--renderer-cmd-prefix, --gpu-launcher and --browser-subprocess-path, which
+	are worse than --no-sandbox because they replace or wrap the subprocess
+	binary outright. It is an allowlist over the Exec tokens now, the same
+	shape as the MIME check, so anything unrecognised stops the build. The real
+	entry passes and all five die.
+
+	The mode assertion excludes symlinks. A symlink's own mode is always 0777
+	and is never consulted by the kernel, so including them could only ever
+	produce a false positive, and a false positive is what would get the
+	assertion weakened. Measured: a clean tree carrying a symlink is no longer
+	a hit, and a setgid file and a world-writable directory still are.
 
 	The sh -n check on the launcher was measured rather than assumed and does
 	less than its comment first claimed. /bin/sh here is a symlink to bash,
