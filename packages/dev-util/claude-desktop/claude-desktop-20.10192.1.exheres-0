@@ -57,7 +57,11 @@ PLATFORMS="~amd64 ~armv8"
 #   libXdamage libXext libXfixes libxkbcommon libXrandr
 #
 # Everything in that list is unconditional below, because without it the
-# application does not start. Everything Debian declares that is NOT in it is
+# application does not start, with one exception: libudev is linked but is
+# reached through the eudev or systemd provider rather than a plain
+# dependency, so it is scoped. Two unconditional dependencies are in neither
+# list, ca-certificates and xdg-utils; both carry an annotation naming what
+# reaches them. Everything Debian declares that is NOT in the set is
 # dlopened or reached through a helper, so its absence costs a feature rather
 # than the program, which is what an option is for. Note which way round that
 # puts audio and printing: libasound and libcups ARE linked, so they are not
@@ -116,7 +120,7 @@ RESTRICT="mirror strip test"
 
 DEPENDENCIES="
     run:
-        app-misc/ca-certificates
+        app-misc/ca-certificates [[ description = [ the trust store the binary reads; it references /etc/ssl/certs directly ] ]]
         dev-libs/at-spi2-core
         dev-libs/expat
         dev-libs/glib:2
@@ -128,7 +132,7 @@ DEPENDENCIES="
         sys-libs/glibc
         sys-libs/libgcc:*
         sys-sound/alsa-lib
-        x11-apps/xdg-utils
+        x11-apps/xdg-utils [[ description = [ for xdg-open, which the binary and three files in the bundle reference, used to open external links ] ]]
         x11-dri/mesa
         x11-libs/cairo
         x11-libs/gtk+:3
@@ -184,6 +188,10 @@ CLAUDE_DEST=/opt/${PN}
 # is PLATFORMS="~amd64" and builds OvmfX64 only, and the application probes
 # qemu-system-aarch64 on that platform in any case. Refuse it in pretend, before
 # anything is fetched, so the answer is a sentence rather than a VM that never boots.
+# The scoping on the dependency and this guard are belt and braces, and the guard
+# is the load-bearing half: it fires first, so the scoping is never reached off
+# amd64. If an arm64 OVMF ever appears, widening one without the other does
+# nothing, so widen both.
 pkg_pretend() {
     if option cowork && ! option platform:amd64 ; then
         die "cowork is amd64-only in this repository: no OVMF firmware is packaged for arm64, and the application probes qemu-system-aarch64 there."
@@ -213,17 +221,26 @@ src_prepare() {
     edo cp "${FILES}"/launcher.sh "${TEMP}"/${PN}
     edo sed -i -e "s:@@DESTDIR@@:${CLAUDE_DEST}:g" "${TEMP}"/${PN}
 
+    # setsid by absolute path, for the same reason the interpreter is hardcoded
+    # one line into the file: a launcher started by a desktop entry inherits
+    # whatever PATH that session has, and resolving the binary through it hands
+    # the choice away. util-linux is a dependency, so the path is known here.
+    [[ -x /usr/$(exhost --target)/bin/setsid ]] \
+        || die "setsid is not where util-linux installs it, so the launcher cannot be built"
+    edo sed -i -e "s:@@SETSID@@:/usr/$(exhost --target)/bin/setsid:g" "${TEMP}"/${PN}
+
     # Same two checks dev-util/claude-code-bin makes on its own launcher, for
     # the same reason: a placeholder that is renamed or added later would
     # otherwise ship verbatim, and the installed launcher would exec a relative
     # path resolved against the caller's working directory.
     edo grep -qF "${CLAUDE_DEST}" "${TEMP}"/${PN}
-    if grep -q '@@' "${TEMP}"/${PN} ; then
-        die "an unsubstituted placeholder remains in the launcher"
-    fi
+    ! grep -q '@@' "${TEMP}"/${PN} \
+        || die "an unsubstituted placeholder remains in the launcher"
 
-    # sh, not bash: the launcher declares #!/bin/sh, and bash -n would accept
-    # a bashism that the real interpreter rejects.
+    # A syntax check against whatever /bin/sh is on the build host. Where that
+    # is bash, as on Exherbo, this is literally bash -n and catches no bashism
+    # at all; it still catches a plain syntax error, which is what it is for.
+    # Measured, not assumed: a bash array in this file passes sh -n here.
     edo sh -n "${TEMP}"/${PN}
 }
 
@@ -285,6 +302,20 @@ src_install() {
     doins -r "${WORK}"/usr/share/icons
     doins -r "${WORK}"/usr/share/pixmaps
 
+    # The twelve top-level files above are enumerated by name rather than swept,
+    # which is deliberate, but nothing until now checked the enumeration still
+    # covers the archive. A bump that adds a top-level file would have it
+    # silently dropped: the build succeeds, every other assertion passes, and
+    # RESTRICT="strip" means no QA pass looks either. Electron bumps do exactly
+    # this, adding a .pak or a graphics library when a build switches backend.
+    # Counts rather than names, so the message points at the comparison to make
+    # rather than pretending to know which file is new.
+    local in_archive in_image
+    in_archive=$(find "${WORK}"/usr/lib/${PN} -maxdepth 1 -type f | wc -l)
+    in_image=$(find "${IMAGE}${CLAUDE_DEST}" -maxdepth 1 -type f | wc -l)
+    [[ ${in_archive} -eq ${in_image} ]] \
+        || die "the archive has ${in_archive} top-level files and ${in_image} were installed; compare ${WORK}/usr/lib/${PN} against the doexe and doins lists above"
+
     # Assert the sandbox came out unprivileged. This is the one mode in the
     # package that can be wrong without anything failing at build time, and the
     # failure is a Chromium running as root. The exact mode is asserted rather
@@ -302,8 +333,30 @@ src_install() {
     # Exec= at an absolute path inside the tree, the launcher is bypassed, the
     # build still succeeds, and the desktop-stopping bug returns silently on a
     # startx session. Four, because the entry has a main Exec and three actions.
-    [[ $(grep -c '^Exec=claude-desktop' "${IMAGE}"/usr/share/applications/com.anthropic.Claude.desktop) -eq 4 ]] \
-        || die "the desktop entry no longer routes all four Exec lines through the launcher"
+    local entry exec_count bad_exec mime
+    entry="${IMAGE}"/usr/share/applications/com.anthropic.Claude.desktop
+    [[ -f ${entry} ]] || die "the desktop entry was not installed"
+
+    # Assert the absence of a bad Exec line rather than the count of good ones.
+    # A count passes on a renamed target, because ^Exec=claude-desktop is a
+    # prefix and matches Exec=claude-desktop-wrapper, and passes again when a
+    # fifth action is added alongside four good lines. Both were measured. It
+    # also fails on a harmless upstream reformat, and the reflex fix for that
+    # is to bump the number, which retires the guard.
+    exec_count=$(grep -c '^Exec=' "${entry}")
+    [[ ${exec_count} -ge 1 ]] || die "the desktop entry has no Exec line at all"
+    bad_exec=$(grep '^Exec=' "${entry}" | grep -v "^Exec=${PN}\([[:space:]]\|$\)")
+    [[ -z ${bad_exec} ]] \
+        || die "the desktop entry has an Exec line that does not go through the ${PN} launcher: ${bad_exec}"
+
+    # The same file decides which of the user's URLs and file types are routed
+    # here. Exec is pinned above because a bump can bypass the launcher; this
+    # is pinned because a bump can widen the claim. If it ever grew
+    # x-scheme-handler/http this bundled Chromium would be published as a
+    # candidate handler for ordinary web links, and nothing would say so.
+    mime=$(grep '^MimeType=' "${entry}")
+    [[ ${mime} == 'MimeType=x-scheme-handler/claude;application/vnd.anthropic.mcpb;application/vnd.anthropic.skill;' ]] \
+        || die "the desktop entry claims a different MIME set and must be reviewed before this bump ships: ${mime}"
 }
 
 pkg_postinst() {

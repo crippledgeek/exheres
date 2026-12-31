@@ -44,4 +44,10 @@
 # resolving the interpreter through the invoking PATH would hand that choice
 # to whatever environment happened to launch it. On Exherbo /bin/sh is part of
 # the base layout, which is the one thing about the user's system we do know.
-exec setsid --wait --fork @@DESTDIR@@/claude-desktop "$@"
+#
+# setsid is substituted to its absolute path at build time for the same reason.
+# Resolving it through the invoking PATH would hand that choice to whatever
+# session started the desktop entry, and a miss there means this exec fails and
+# the application silently does not start, which is the same shape of bug the
+# launcher exists to remove, arrived at from the other side.
+exec @@SETSID@@ --wait --fork @@DESTDIR@@/claude-desktop "$@"
