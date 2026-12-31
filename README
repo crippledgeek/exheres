@@ -557,9 +557,16 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	deliberately stricter than Gentoo's: Portage warns on world-writable and
 	dies only when set*id and world-writable combine, because it speaks for
 	every package and setuid is legitimate for sudo and mount. This speaks for
-	one package where none of the three is ever legitimate, so all three die. The launcher is
-	installed on PATH with its install path substituted, and the desktop
-	entry and hicolor icons are installed. The user-namespace sandbox it needs is
+	one package where none of the three is ever legitimate, so all three die.
+	It runs over the whole image rather than the install root alone, since
+	/usr/bin and the share tree are installed too, and covers directories as
+	well as files: a world-writable directory would let any local account
+	replace a library and gain execution as every user of the application, and
+	a files-only find cannot see one.
+
+	The launcher is installed on PATH with its install path and the absolute
+	path to setsid both substituted, and the desktop entry and hicolor icons
+	are installed. The user-namespace sandbox it needs is
 	available: CONFIG_USER_NS is enabled and an unprivileged
 	unshare --user succeeds. Metadata generates and dependencies resolve
 	both at the defaults and with every option enabled, and the downloads
@@ -574,13 +581,42 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	action pointing into /opt both die, and both PASSED the earlier count of
 	Exec lines, which is why that assertion was replaced; a harmless upstream
 	reformat passes, and the earlier count would have killed the build on it.
-	A widened MimeType line dies, and a missing entry dies. On the launcher,
-	an unsubstituted placeholder dies and a placeholder renamed upstream so
-	sed silently misses it dies. The payload enumeration guard dies both when
-	an install line is dropped and when upstream adds a top-level file. The
-	tree-wide mode assertion dies on a setuid file at the top and on a setgid
-	file nested two directories down, which is the case inspection would
-	miss.
+	A widened MimeType line dies, and a missing entry dies. The payload
+	enumeration guard dies both when an install line is dropped and when
+	upstream adds a top-level file. The tree-wide mode assertion dies on a
+	setuid file at the top, on a setgid file nested two directories down, and
+	on a world-writable one.
+
+	The launcher is this repository's own file rather than upstream's, and its
+	checks are positive as well as negative, because a negative one is only as
+	good as the convention it assumes. Each placeholder has to be present in
+	substituted form after the seds run, so a sed that silently matched nothing
+	dies whether the placeholder was renamed inside the @@ convention or out of
+	it. Both are anchored on a word boundary rather than matched as substrings:
+	a launcher execing a path one character longer than the installed binary
+	would satisfy a plain fixed-string check while pointing at a file that was
+	never installed. All four cases were measured.
+
+	A third round added five more assertions on the desktop entry and they are
+	proved the same way. It dies if any Exec line carries a Chromium
+	sandbox-disabling switch, which closed a real hole: Exec=claude-desktop
+	--no-sandbox routes through the launcher, leaves chrome-sandbox at 0755 and
+	satisfied every other assertion here while making every launch unsandboxed.
+	It dies if the entry is D-Bus activatable or carries a TryExec that is not
+	the launcher, since both reach the application without going through it.
+	The MIME claim is checked element by element rather than as one literal
+	line, so an upstream reorder passes and anything added dies. And
+	usr/share/applications is counted the way usr/lib is, with the archive's
+	usr/share directory set pinned, so a bump adding a dbus-1 service directory
+	fails the build rather than being dropped. Both counts include symlinks,
+	since doins and doexe dereference them and a dropped link is invisible to a
+	files-only count.
+
+	That last assertion earned itself by failing on its first run: the set is
+	applications, doc, icons, lintian and pixmaps, not the three that get
+	installed. doc and lintian are Debian packaging artefacts, a copyright file
+	and a lintian override, deliberately left out. The expectation written into
+	the assertion was wrong and the assertion caught it inside one build.
 
 	One assertion was not proved and cannot be on this machine: the
 	pkg_pretend guard refusing cowork off amd64 needs armv8 to reach it.
@@ -653,10 +689,12 @@ Not verified:
 	have never been built here, so what is established for those four is that
 	their dependencies resolve, not that anything they enable works.
 
-	The payload is installed by enumerating the archive's top-level files by
-	name, so a bump that adds one would otherwise be dropped silently. An
-	assertion compares the archive's count to the installed count; the two
-	match at this version, fifteen and fifteen.
+	The enumeration guards compare counts rather than names, so they establish
+	that nothing was dropped, not which file would be missing, and a bump that
+	added and removed a file in the same step would pass. The counts have only
+	been taken against the amd64 archive, which is also the only one ever
+	installed here, so on armv8 these are the assertions most likely to fire
+	first and on a difference that is not a defect.
 
 	The three Arch patches apply cleanly but their effects have not been
 	exercised here; 0002 concerns a hardware cursor crash and 0005 a
