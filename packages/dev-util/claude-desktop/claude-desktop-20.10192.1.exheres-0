@@ -302,7 +302,7 @@ src_install() {
     doins -r "${WORK}"/usr/share/icons
     doins -r "${WORK}"/usr/share/pixmaps
 
-    # The twelve top-level files above are enumerated by name rather than swept,
+    # The fifteen top-level files above are enumerated by name rather than swept,
     # which is deliberate, but nothing until now checked the enumeration still
     # covers the archive. A bump that adds a top-level file would have it
     # silently dropped: the build succeeds, every other assertion passes, and
@@ -310,11 +310,32 @@ src_install() {
     # this, adding a .pak or a graphics library when a build switches backend.
     # Counts rather than names, so the message points at the comparison to make
     # rather than pretending to know which file is new.
-    local in_archive in_image
-    in_archive=$(find "${WORK}"/usr/lib/${PN} -maxdepth 1 -type f | wc -l)
-    in_image=$(find "${IMAGE}${CLAUDE_DEST}" -maxdepth 1 -type f | wc -l)
+    # Symlinks are counted as well as regular files: doexe and doins dereference
+    # them, so a dropped link is invisible to a -type f count, and Chromium trees
+    # do ship top-level .so links in some builds.
+    local in_archive in_image share_archive share_image share_dirs
+    in_archive=$(find "${WORK}"/usr/lib/${PN} -maxdepth 1 \( -type f -o -type l \) | wc -l)
+    in_image=$(find "${IMAGE}${CLAUDE_DEST}" -maxdepth 1 \( -type f -o -type l \) | wc -l)
     [[ ${in_archive} -eq ${in_image} ]] \
         || die "the archive has ${in_archive} top-level files and ${in_image} were installed; compare ${WORK}/usr/lib/${PN} against the doexe and doins lists above"
+
+    # usr/share is enumerated by name too, and it is the subtree where a new file
+    # changes how the application is launched: a dbus-1/services entry added by a
+    # bump would be dropped silently and D-Bus activation would simply not work.
+    share_archive=$(find "${WORK}"/usr/share/applications -maxdepth 1 \( -type f -o -type l \) | wc -l)
+    share_image=$(find "${IMAGE}"/usr/share/applications -maxdepth 1 \( -type f -o -type l \) | wc -l)
+    [[ ${share_archive} -eq ${share_image} ]] \
+        || die "the archive has ${share_archive} files in usr/share/applications and ${share_image} were installed"
+    # Five directories, of which three are installed. doc/ holds a Debian
+    # copyright file and lintian/ a Debian override, both packaging artefacts
+    # of the .deb rather than application data, and neither belongs on an
+    # Exherbo system. The set is pinned rather than the three we take, so a
+    # sixth appearing is a build failure instead of a silent omission. The
+    # first run of this assertion caught the expectation being wrong, which is
+    # the whole argument for writing it.
+    share_dirs=$(find "${WORK}"/usr/share -maxdepth 1 -mindepth 1 -type d -printf '%f\n' | sort | tr '\n' ' ')
+    [[ ${share_dirs} == "applications doc icons lintian pixmaps " ]] \
+        || die "the archive's usr/share now holds ${share_dirs}rather than the five expected, so something new is present and is not being installed"
 
     # The mode argument above is about how files got here, not about what is
     # there, and it holds only while every file arrives through doins or doexe.
@@ -336,9 +357,15 @@ src_install() {
     # to be unprivileged and every file here is installed through an insopts
     # mode. So all three die.
     local privileged
-    privileged=$(find "${IMAGE}${CLAUDE_DEST}" -type f \( -perm /6000 -o -perm -2 \))
+    # Over the whole image, not just the install root, since /usr/bin and the
+    # share tree are installed too and the argument above is precisely that a
+    # mode claim should not rest on how a file got somewhere. Directories are
+    # included as well as files: a world-writable directory lets any local
+    # account replace libffmpeg.so and get execution as every user of the
+    # application, and a -type f find cannot see it.
+    privileged=$(find "${IMAGE}" \( -perm /6000 -o -perm -2 \))
     [[ -z ${privileged} ]] \
-        || die "a setuid, setgid or world-writable file was installed under ${CLAUDE_DEST}: ${privileged}"
+        || die "a setuid, setgid or world-writable path was installed: ${privileged}"
 
     # Assert the sandbox came out unprivileged. This is the one mode in the
     # package that can be wrong without anything failing at build time, and the
@@ -357,7 +384,7 @@ src_install() {
     # Exec= at an absolute path inside the tree, the launcher is bypassed, the
     # build still succeeds, and the desktop-stopping bug returns silently on a
     # startx session. Four, because the entry has a main Exec and three actions.
-    local entry exec_count bad_exec mime
+    local entry exec_count bad_exec bad_args mime mime_type
     entry="${IMAGE}"/usr/share/applications/com.anthropic.Claude.desktop
     [[ -f ${entry} ]] || die "the desktop entry was not installed"
 
@@ -378,9 +405,42 @@ src_install() {
     # is pinned because a bump can widen the claim. If it ever grew
     # x-scheme-handler/http this bundled Chromium would be published as a
     # candidate handler for ordinary web links, and nothing would say so.
-    mime=$(grep '^MimeType=' "${entry}")
-    [[ ${mime} == 'MimeType=x-scheme-handler/claude;application/vnd.anthropic.mcpb;application/vnd.anthropic.skill;' ]] \
-        || die "the desktop entry claims a different MIME set and must be reviewed before this bump ships: ${mime}"
+    # Routing through the launcher is not enough on its own: the first token is
+    # all the check above constrains, and Exec=claude-desktop --no-sandbox %U
+    # satisfies it while every launch runs an unsandboxed Chromium. chrome-sandbox
+    # would still be 0755 and every other assertion here would still pass, so this
+    # is the one bypass that defeats the package's central claim without tripping
+    # anything. Switch names are Chromium's own.
+    bad_args=$(grep '^Exec=' "${entry}" | grep -e '--no-sandbox' -e '--disable-setuid-sandbox' \
+        -e '--disable-gpu-sandbox' -e '--disable-namespace-sandbox')
+    [[ -z ${bad_args} ]] \
+        || die "the desktop entry passes a Chromium sandbox-disabling switch: ${bad_args}"
+
+    # Exec is not the only route in. A D-Bus activatable entry is started through
+    # org.freedesktop.Application rather than Exec, so the launcher and the new
+    # session are never reached, and whether a given desktop falls back to Exec
+    # is implementation-dependent, which is the worst shape: the bug returns on
+    # some desktops and not others with no build failure anywhere.
+    ! grep -q '^DBusActivatable=true' "${entry}" \
+        || die "the desktop entry is D-Bus activatable, which bypasses the ${PN} launcher"
+    ! grep '^TryExec=' "${entry}" | grep -qv "^TryExec=${PN}$" \
+        || die "the desktop entry has a TryExec that is not ${PN}"
+
+    # The MIME claim is checked element by element rather than as one literal
+    # line. An exact compare would die on an upstream reorder that widens
+    # nothing, and the reflex fix for that is to paste the new line in, which
+    # retires the guard exactly the way bumping the Exec count would have. This
+    # passes a reorder and dies on anything added.
+    mime=$(grep '^MimeType=' "${entry}") \
+        || die "the desktop entry no longer carries a MimeType line"
+    for mime_type in $(echo "${mime#MimeType=}" | tr ';' ' ') ; do
+        case ${mime_type} in
+            x-scheme-handler/claude|application/vnd.anthropic.mcpb|application/vnd.anthropic.skill) ;;
+            *) die "the desktop entry claims an unexpected MIME type and must be reviewed before this bump ships: ${mime_type}" ;;
+        esac
+    done
+    [[ ${mime} == *x-scheme-handler/claude* ]] \
+        || die "the desktop entry no longer registers the claude:// scheme handler"
 }
 
 pkg_postinst() {
@@ -405,11 +465,10 @@ pkg_postinst() {
 
     if ! option keyring ; then
         elog ""
-        elog "Built without the keyring option, so credential material is kept in"
-        elog "a file under ~/.config rather than in a secret-service keyring, and"
-        elog "the only thing protecting it there is file permissions. Whether that"
-        elog "file is encrypted at rest has not been checked by this package, so do"
-        elog "not assume either way."
+        elog "Built without the keyring option, so credential material is kept on"
+        elog "disk rather than in a secret-service keyring. This package has not"
+        elog "established where that file is or whether it is encrypted at rest, so"
+        elog "do not assume either way."
     fi
 
     if option portal ; then
@@ -431,8 +490,10 @@ pkg_postinst() {
         elog "as you, which here includes a browser engine with a JIT. Note that"
         elog "the two nodes are not reached the same way: /dev/kvm has the kvm"
         elog "group convention, /dev/vhost-vsock has no such convention and is"
-        elog "root-only by default, so it needs a udev rule granting a named group"
-        elog "rather than a mode change. Widening that node's mode instead hands"
+        elog "root-only by default, so it needs a udev rule granting a group made"
+        elog "for it rather than a mode change or an existing broad group such as"
+        elog "users, and that membership is a login-wide grant for the node just as"
+        elog "it is for /dev/kvm. Widening that node's mode instead hands"
         elog "an in-kernel driver to every account on the machine. AF_VSOCK"
         elog "also has no netfilter hooks, so a channel on it is not visible to"
         elog "any local firewall rule. The option itself changes nothing; this"
