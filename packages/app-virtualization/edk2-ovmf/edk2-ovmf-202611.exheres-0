@@ -52,8 +52,8 @@ MYOPTIONS="
     smm [[ description = [ Require System Management Mode, which is what makes the Secure Boot variable store tamper-resistant ] ]]
     standalone-mm [[ description = [ Run management mode as a standalone image rather than traditional SMM ] ]]
     tpm1 [[ description = [ TPM 1.2 support ] ]]
-    unsafe-varstore [[ description = [ Permit secure-boot without smm, taking the writable variable store described above. Upstream supports that build; it needs saying out loud here because from inside the guest it is indistinguishable from a Secure Boot setup that works ] ]]
     tpm2 [[ description = [ TPM 2.0 support ] ]]
+    unsafe-varstore [[ description = [ Permit secure-boot without smm, taking the writable variable store described above. Upstream supports that build; it needs saying out loud here because from inside the guest it is indistinguishable from a Secure Boot setup that works ] ]]
 
     network [[ description = [ The UEFI network stack, without which none of the network-* options below are built ] ]]
     network? (
@@ -83,8 +83,8 @@ DEPENDENCIES="
 # which is why it reads as absent: the -luuid is in the per-tool GNUmakefiles
 # for DevicePath, GenFv and GenFw. It builds without the declaration on any
 # host that has util-linux installed for other reasons, which is every host
-# this was tried on, so the hole stays open until someone builds in a clean
-# chroot.
+# this was tried on, and is why it went unnoticed. Declared now, though still
+# not proved by a build in a clean chroot.
 
 # The Manifest is written BY HAND in arbor's form, DIST lines only, because
 # cave digest on paludis 3.0.2 writes size-only entries with no checksum and
@@ -94,7 +94,8 @@ RESTRICT="strip test"
 # secure-boot without smm produces firmware that reports Secure Boot as enabled
 # while the guest can rewrite PK, KEK, db and dbx, because without SMM the
 # variable store is only flash. Upstream allows that build, so this is not a
-# refusal of the combination: it is a refusal to reach it by accident. The
+# refusal of the combination: it is a refusal to reach it by accident.
+#
 # This cannot be a requires annotation. The rule is a disjunction, secure-boot
 # needing smm OR the acknowledgement, and paludis rejects one: a requires of
 # [ || ( smm unsafe-varstore ) ] passes metadata generation and then fails
@@ -203,19 +204,34 @@ ovmf_build_options() {
 }
 
 src_compile() {
+    # The same three-term test as pkg_pretend. cave runs pretend, so that is the
+    # path a person actually takes and the one proved; this copy covers cave
+    # perform install and anything else reaching a phase without it. Unreachable
+    # by accident should not depend on which command was used.
+    if option secure-boot && ! option smm && ! option unsafe-varstore ; then
+        die "secure-boot without smm leaves the UEFI variable store writable by the guest. Enable smm as well, or enable unsafe-varstore to take that trade deliberately."
+    fi
+
     # edk2's build invokes the toolchain by unprefixed name, which a
     # cross-prefixed toolchain does not provide, so a directory of symlinks
     # under the plain names goes on PATH for the build. This MUST happen here
     # and not in src_prepare: paludis runs each phase in its own process, so a
     # PATH exported there never reaches this one. Where the prefix is empty the
     # unprefixed names already exist and the shim is not built at all.
-    local prefix=$(exhost --tool-prefix)
+    # Declared then assigned, not local prefix=$(...): local swallows the exit
+    # status, and exhost reports a missing environment by failing rather than by
+    # printing nothing, so the masked form would silently skip the shim.
+    local prefix
+    prefix=$(exhost --tool-prefix) || die "exhost --tool-prefix failed, so whether a shim is needed cannot be decided"
     if [[ -n ${prefix} ]] ; then
         local dir="${WORKBASE}"/symlinked-build-tools
         local tool target
         edo mkdir -p "${dir}"
         for tool in ar cc g++ gcc gcc-ar ld objcopy ; do
-            target=/usr/$(exhost --target)/bin/${prefix}${tool}
+            # /usr/host/bin, not the target triple's: these tools run on the
+            # BUILD machine and --tool-prefix is the prefix for those. The two
+            # coincide on a native host and would not if they ever differed.
+            target=/usr/host/bin/${prefix}${tool}
             # ln -s succeeds against a missing target, so a bad assumption here
             # would surface much later as a confusing compile error.
             [[ -x ${target} ]] || die "${target} is missing, so the toolchain shim cannot be built"
@@ -249,7 +265,12 @@ src_compile() {
     # the defect the assertions below cannot see. Debian builds each flash size
     # in its own tree for this reason; discarding the output directory is the
     # same guarantee for one extra compile.
-    edo rm -rf Build/OvmfX64
+    # Checked before removing, because rm -rf succeeds against a path that is
+    # not there: an anchor that ever went wrong would turn this guarantee into
+    # a silent no-op, which is the failure this whole block exists to prevent.
+    [[ -d "${WORK}"/Build/OvmfX64 ]] \
+        || die "${WORK}/Build/OvmfX64 is not there, so the first build's tree cannot be discarded"
+    edo rm -rf "${WORK}"/Build/OvmfX64
 
     edo OvmfPkg/build.sh -a X64 -b RELEASE -n ${EXJOBS:-1} -D FD_SIZE_2MB ${opts}
 }
