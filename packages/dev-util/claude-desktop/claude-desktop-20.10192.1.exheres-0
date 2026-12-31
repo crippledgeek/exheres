@@ -276,7 +276,7 @@ src_install() {
     # bundled github MCP server, so it goes in executable as discord-bin's does.
     # locales/ is data and does not need the mode, but it is swept into the
     # same insopts rather than ordered around it: install -m REWRITES the mode
-    # on every file, which is what makes the no-setuid claim below true of the
+    # on every file, which is what makes the no-setuid assertion below true of the
     # whole tree by construction rather than by inspection.
     insopts -m0755
     doins -r "${WORK}"/usr/lib/${PN}/locales
@@ -315,6 +315,30 @@ src_install() {
     in_image=$(find "${IMAGE}${CLAUDE_DEST}" -maxdepth 1 -type f | wc -l)
     [[ ${in_archive} -eq ${in_image} ]] \
         || die "the archive has ${in_archive} top-level files and ${in_image} were installed; compare ${WORK}/usr/lib/${PN} against the doexe and doins lists above"
+
+    # The mode argument above is about how files got here, not about what is
+    # there, and it holds only while every file arrives through doins or doexe.
+    # A bump reaching for cp -a to preserve a layout would break it silently,
+    # and upstream's archive does carry a 4755 file to copy.
+    #
+    # The form is Portage's, from bin/install-qa-check.d/90world-writable: find
+    # over the image for a mode class, collect into a variable, act if it is
+    # non-empty. Nothing in arbor, ::virtualization or ::desktop does this,
+    # because on Exherbo there is no equivalent layer; paludis runs no such
+    # check, so what Gentoo gets from the package manager has to be written
+    # here or not exist.
+    #
+    # It is DELIBERATELY STRICTER THAN GENTOO'S, and the difference is the
+    # point. Portage only warns on world-writable and only dies when set*id and
+    # world-writable combine, because it speaks for every package and setuid
+    # alone is legitimate for sudo, mount and the rest. This speaks for one
+    # package, where none of the three is ever legitimate: the sandbox is meant
+    # to be unprivileged and every file here is installed through an insopts
+    # mode. So all three die.
+    local privileged
+    privileged=$(find "${IMAGE}${CLAUDE_DEST}" -type f \( -perm /6000 -o -perm -2 \))
+    [[ -z ${privileged} ]] \
+        || die "a setuid, setgid or world-writable file was installed under ${CLAUDE_DEST}: ${privileged}"
 
     # Assert the sandbox came out unprivileged. This is the one mode in the
     # package that can be wrong without anything failing at build time, and the
@@ -369,9 +393,11 @@ pkg_postinst() {
     elog "starts with a sandbox error, enable that rather than passing --no-sandbox,"
     elog "which removes the sandbox altogether."
     elog ""
-    elog "~/.claude is SHARED WITH dev-util/claude-code-bin. Signing into this"
-    elog "application can change the command-line tool's login state. Console API"
-    elog "keys are not accepted here; sign in with a subscription or with SSO."
+    elog "~/.claude is SHARED WITH dev-util/claude-code-bin and holds login state"
+    elog "for both, so signing in here can change the command-line tool's. Treat it"
+    elog "as secret: it is not a config directory to commit to dotfiles or to put"
+    elog "in an unencrypted backup. Console API keys are not accepted; sign in with"
+    elog "a subscription or with SSO."
     elog ""
     elog "Upstream targets XWayland. Set CLAUDE_USE_WAYLAND=1 for native Wayland,"
     elog "where global shortcuts then need the GlobalShortcuts portal rather than"
@@ -379,8 +405,11 @@ pkg_postinst() {
 
     if ! option keyring ; then
         elog ""
-        elog "Built without the keyring option, so credentials are kept in a file"
-        elog "under ~/.config rather than in a secret-service keyring."
+        elog "Built without the keyring option, so credential material is kept in"
+        elog "a file under ~/.config rather than in a secret-service keyring, and"
+        elog "the only thing protecting it there is file permissions. Whether that"
+        elog "file is encrypted at rest has not been checked by this package, so do"
+        elog "not assume either way."
     fi
 
     if option portal ; then
@@ -399,7 +428,12 @@ pkg_postinst() {
         elog ""
         elog "Both of those are host-wide grants, not per-application ones. The"
         elog "kvm group is given to the login and applies to everything that runs"
-        elog "as you, which here includes a browser engine with a JIT. AF_VSOCK"
+        elog "as you, which here includes a browser engine with a JIT. Note that"
+        elog "the two nodes are not reached the same way: /dev/kvm has the kvm"
+        elog "group convention, /dev/vhost-vsock has no such convention and is"
+        elog "root-only by default, so it needs a udev rule granting a named group"
+        elog "rather than a mode change. Widening that node's mode instead hands"
+        elog "an in-kernel driver to every account on the machine. AF_VSOCK"
         elog "also has no netfilter hooks, so a channel on it is not visible to"
         elog "any local firewall rule. The option itself changes nothing; this"
         elog "note is about what following these instructions changes."

@@ -30,7 +30,7 @@
 # nothing is stopped.
 #
 # This is upstream's bug rather than a packaging problem, and the application
-# bundle uses detached spawns in 52 other places, so the omission looks like an
+# bundle uses detached spawns in many other places, so the omission looks like an
 # oversight. If upstream detaches that call the launcher becomes redundant and
 # can go.
 #

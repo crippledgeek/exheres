@@ -429,6 +429,10 @@ dev-util/claude-desktop-20.10192.1
 	CONFIG_VHOST_VSOCK, and both /dev/vhost-vsock and /dev/kvm have to be
 	reachable by the user rather than merely present. Those are host-wide
 	grants: the kvm group is given to the login, not to this application.
+	The two are not reached the same way. /dev/kvm has the kvm group
+	convention; /dev/vhost-vsock has none and is root-only by default, so it
+	wants a udev rule granting a named group. Widening that node's mode
+	instead hands an in-kernel driver to every account on the machine.
 
 	Cowork is amd64 only here. The dependency is scoped with platform:amd64?
 	and pkg_pretend refuses the option anywhere else, because no OVMF is
@@ -542,7 +546,18 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	claude-desktop builds and installs with cowork, keyring, notifications
 	and shortcuts enabled, 672 MB on disk. ldd reports no missing libraries
 	for the application binary. chrome-sandbox is installed 0755 and no
-	file under /opt/claude-desktop carries a setuid bit. The launcher is
+	file under /opt/claude-desktop carries a setuid or setgid bit or is
+	world-writable, which is now asserted over the whole tree rather than
+	argued from how the files got there. The form is Portage's, from
+	bin/install-qa-check.d/90world-writable: a find over the image for a mode
+	class, collected and acted on if non-empty. Nothing in arbor,
+	::virtualization or ::desktop does this because Exherbo has no equivalent
+	layer and paludis runs no such check, so what Gentoo gets from its package
+	manager has to be written into the package here or not exist. It is
+	deliberately stricter than Gentoo's: Portage warns on world-writable and
+	dies only when set*id and world-writable combine, because it speaks for
+	every package and setuid is legitimate for sudo and mount. This speaks for
+	one package where none of the three is ever legitimate, so all three die. The launcher is
 	installed on PATH with its install path substituted, and the desktop
 	entry and hicolor icons are installed. The user-namespace sandbox it needs is
 	available: CONFIG_USER_NS is enabled and an unprivileged
@@ -562,7 +577,10 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	A widened MimeType line dies, and a missing entry dies. On the launcher,
 	an unsubstituted placeholder dies and a placeholder renamed upstream so
 	sed silently misses it dies. The payload enumeration guard dies both when
-	an install line is dropped and when upstream adds a top-level file.
+	an install line is dropped and when upstream adds a top-level file. The
+	tree-wide mode assertion dies on a setuid file at the top and on a setgid
+	file nested two directories down, which is the case inspection would
+	miss.
 
 	One assertion was not proved and cannot be on this machine: the
 	pkg_pretend guard refusing cowork off amd64 needs armv8 to reach it.
