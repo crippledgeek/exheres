@@ -270,12 +270,12 @@ app-virtualization/edk2-ovmf-202611
 	passed explicitly.
 
 	Twenty-five options, twenty-four of them backed by a build macro and
-	derived by reading every DEFINE reachable from
-	OvmfPkgX64.dsc. The seven that are not genuine choices are named in the
-	exheres with the reason each is excluded. Every macro that applies is
-	passed explicitly on the build line, so for those the dsc's own defaults
-	never reach the build and the options file is the only thing deciding
-	what ends up in the image.
+	derived by reading every DEFINE reachable from OvmfPkgX64.dsc. The
+	seven that are not genuine choices are named in the exheres with the
+	reason each is excluded. Every macro that applies is passed explicitly
+	on the build line, so for those the dsc's own defaults never reach the
+	build and the options file is the only thing deciding what ends up in
+	the image.
 
 	An exheres cannot set an option default and nothing is shipped that
 	could, so on a fresh install all twenty-five are OFF, which is not what
@@ -313,20 +313,29 @@ app-virtualization/edk2-ovmf-202611
 	TLS, IPv6 and HTTP boot and disables iSCSI and plain HTTP connections,
 	all five the wrong way round.
 
-	The submodule directories arrive empty, because a GitHub archive tarball
-	records submodule paths but not revisions. That is why src_prepare rmdirs
-	each one before linking the real tree in: the rmdir only succeeds while
-	that stays true, so it doubles as a check on half the assumption: the
-	directory was empty, but ln -s succeeds against a target that does not
-	exist, so a changed upstream layout would give a dangling link and fail
-	later at compile time instead. Five
-	submodules are filled, being those this configuration compiles, two from
-	release tarballs and three from pinned commits. edk2 carries others at
-	this tag that are left empty; an unfilled one that a future option needs
-	fails the build loudly rather than silently. edk2 pins openssl 3.5.7 and
-	mbedtls 3.6.6 at this tag while the
-	current series heads are 3.5.10 and 3.6.8; those pins are upstream's and
-	are not bumped here.
+	That cuts both ways, so every default above was taken from the tier that
+	decides it rather than from whichever file mentions the macro. The TPM
+	pair is the case worth recording, because TPM 1.2 on and TPM 2.0 off at a
+	late-2026 tag reads like a transposition: OvmfTpmDefines.dsc.inc sets
+	TPM1_ENABLE TRUE and TPM2_ENABLE FALSE, and OvmfPkgX64.dsc defines
+	neither before including it, mentioning TPM only in a comment and in one
+	!if on TPM2_ENABLE. So the include's values are the effective ones and
+	the option line is right.
+
+	The submodule directories arrive empty, because a GitHub archive
+	tarball records submodule paths but not revisions. That is why
+	src_prepare rmdirs each one before linking the real tree in. The rmdir
+	only succeeds while the directory is empty, so it checks half the
+	assumption. The other half is unchecked, because ln -s succeeds
+	against a target that does not exist, so a changed upstream layout
+	would give a dangling link and fail later at compile time instead.
+	Five submodules are filled, being those this configuration compiles,
+	two from release tarballs and three from pinned commits. edk2 carries
+	others at this tag that are left empty; an unfilled one that a future
+	option needs fails the build loudly rather than silently. edk2 pins
+	openssl 3.5.7 and mbedtls 3.6.6 at this tag while the current series
+	heads are 3.5.10 and 3.6.8; those pins are upstream's and are not
+	bumped here.
 
 	The assertions guard every installed image, because a build can succeed
 	and still produce one of the wrong flash size, and that would surface
