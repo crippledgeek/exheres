@@ -271,11 +271,30 @@ app-virtualization/edk2-ovmf-202611
 
 	Twenty-four options, derived by reading every DEFINE reachable from
 	OvmfPkgX64.dsc. The seven that are not genuine choices are named in the
-	exheres with the reason each is excluded. Every macro is passed
-	explicitly on the build line, so the dsc's own defaults never apply and
-	/etc/paludis/options.conf.d/edk2-ovmf.conf is the only thing deciding
-	what ends up in the image. The one shipped alongside reproduces
-	OvmfPkgX64's defaults exactly.
+	exheres with the reason each is excluded. Every macro that applies is
+	passed explicitly on the build line, so for those the dsc's own defaults
+	never reach the build and the options file is the only thing deciding
+	what ends up in the image.
+
+	An exheres cannot set an option default and nothing is shipped that
+	could, so on a fresh install all twenty-four are OFF, which is not what
+	upstream builds. To reproduce what OvmfPkgX64.dsc and its includes set
+	for themselves, enable exactly these:
+
+		app-virtualization/edk2-ovmf cc-measurement shell sdcard tpm1 \
+		    network network-snp network-vlan network-ip4 network-iscsi \
+		    network-iscsi-md5 network-pxe-boot network-allow-http-connections
+
+	Upstream leaves every other macro FALSE. Be clear about what that set
+	is, because these images land at the paths every qemu and libvirt guest
+	on the host reads, so it becomes the host's default firmware: it has TPM
+	1.2 and confidential-computing measurement, and a network stack with
+	iSCSI, legacy PXE and unauthenticated plain HTTP all permitted. It has
+	no Secure Boot, no SMM, no TPM 2.0 and no standalone management mode.
+	With no options enabled at all it has none of them and no network stack
+	either. Nothing here enrols Secure Boot keys; the shipped variable store
+	is upstream's empty template, so a secure-boot build comes up in setup
+	mode until keys are enrolled, which is the user's own step.
 
 	Those defaults are not the ones the network include suggests.
 	OvmfPkgX64.dsc sets seven network macros before including
@@ -289,14 +308,30 @@ app-virtualization/edk2-ovmf-202611
 	records submodule paths but not revisions. That is why src_prepare rmdirs
 	each one before linking the real tree in: the rmdir only succeeds while
 	that stays true, so it doubles as a check on the assumption. Five
-	submodules are filled, two from release tarballs and three from pinned
-	commits. edk2 pins openssl 3.5.7 and mbedtls 3.6.6 at this tag while the
+	submodules are filled, being those this configuration compiles, two from
+	release tarballs and three from pinned commits. edk2 carries others at
+	this tag that are left empty; an unfilled one that a future option needs
+	fails the build loudly rather than silently. edk2 pins openssl 3.5.7 and mbedtls 3.6.6 at this tag while the
 	current series heads are 3.5.10 and 3.6.8; those pins are upstream's and
 	are not bumped here.
 
-	Two assertions guard the installed images, because a build can succeed
+	The assertions guard every installed image, because a build can succeed
 	and still produce one of the wrong flash size, and that would surface
-	only as a guest failing to boot.
+	only as a guest failing to boot. Which files they check matters.
+	claude-desktop never opens the combined image: it opens OVMF_CODE_4M.fd
+	and derives the VARS name from it by replacing CODE with VARS in the
+	path. So for each flash size the combined image is asserted against its
+	expected total AND the CODE and VARS halves are asserted to sum to it.
+	Checking the combined size alone, as this package first did, would leave
+	both files that are actually loaded unguarded, and a mismatched pair
+	would pass. The halves are not pinned to fixed sizes, because the
+	division between code and variables is upstream's to move.
+
+	The two flash sizes are built in separate trees rather than one, with
+	the output directory discarded in between. The flash size reaches module
+	PCDs and edk2's AutoGen does not reliably invalidate every module when
+	only a -D macro changes, so a reused tree could leave 4 MB layout values
+	inside an image whose total size still came out right.
 
 Requirements
 ------------
@@ -340,9 +375,31 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	user. With every module unloaded and every device node removed,
 	nvidia-modprobe brings the driver up on demand without privileges.
 
-	edk2-ovmf builds and installs with the shipped option set. OVMF_4M.fd
-	is exactly 4 MB and OVMF.fd exactly 2 MB, their CODE and VARS halves sum
-	to those figures, and the package owns all six installed files.
+	edk2-ovmf builds and installs with the option set above. OVMF_4M.fd is
+	exactly 4 MB and OVMF.fd exactly 2 MB, their CODE and VARS halves sum to
+	those figures, and the package owns all six firmware images. The six
+	fetched artifacts match the Manifest by name, so nothing in the set is
+	downloaded outside paludis' verification.
+
+	Its assertions were proved to fire rather than merely to pass, by running
+	the block lifted out of the exheres against staged images: correct sizes
+	pass, a wrong combined size dies, a missing file dies, and a pair whose
+	CODE and VARS halves do not sum to a correctly sized combined image dies.
+	That last case is the one the earlier single assertion could not see and
+	is the one a consumer would actually load.
+
+	The secure-boot guard was proved the same way, through cave rather than a
+	harness. secure-boot without smm is refused at resolve time, before
+	anything is fetched, with the guard's own message; secure-boot with smm
+	resolves; and secure-boot with unsafe-varstore resolves. The guard is in
+	pkg_pretend rather than a requires annotation because the rule is a
+	disjunction, and paludis rejects one: requires = [ || ( smm
+	unsafe-varstore ) ] generates metadata and then fails verification with
+	"Name '||' is not a valid unprefixed choice name".
+
+	Both flash sizes were rebuilt in separate trees and came out byte for
+	byte identical to the images built when the two shared one, so the stale
+	tree hazard had not bitten here; the separation is insurance.
 
 	libglvnd-1.7.0-r1 unpacks, builds and installs.
 
@@ -396,9 +453,17 @@ Not verified:
 	suspend path, neither of which has been reached on this machine.
 
 	No guest has booted the edk2-ovmf firmware, so what is established is
-	the build and the install rather than the firmware working. Its two size
+	the build and the install rather than the firmware working. Its size
 	assertions have also not been proved to fire by deliberately breaking
-	them.
+	them by a full rebuild; the proof above is the assertion block run
+	against staged files rather than a build made to produce a bad image.
+	The toolchain shim's guard has not fired either, though the shim
+	itself does run here: paludis sets a tool prefix of
+	x86_64-pc-linux-gnu-, all seven prefixed tools resolve, and the build
+	then invokes them through the shim under their plain names. Note that
+	exhost exists only inside the build environment, so running it from a
+	login shell reports an empty prefix by failing rather than by being
+	empty.
 
 	Nothing is tested on any other card, architecture or kernel.
 
