@@ -377,7 +377,9 @@ dev-util/claude-desktop-20.10192.1
 	Upstream's desktop entry carries them on its MimeType line, this package
 	installs that file as shipped, and freedesktop-desktop_pkg_postinst runs
 	update-desktop-database over it. One of the three is x-scheme-handler/claude,
-	so any application that opens a claude:// URL reaches this one. That is
+	so this package is offered as a handler for claude:// URLs. Being
+	offered is not the same as being chosen, which mimeapps.list and any
+	competing registration decide. That is
 	kept rather than stripped: the entry's own three actions are claude://
 	links, and ::desktop ships chromium, firefox and thunderbird registering
 	scheme handlers the same way. ::virtualization's wine shows the other
@@ -397,7 +399,7 @@ dev-util/claude-desktop-20.10192.1
 	and libcups are in the binary's NEEDED set, so audio and printing are
 	unconditional even though Debian only recommends them. libnotify,
 	libsecret, libXtst and PipeWire are absent from it, although Debian
-	lists all four under Depends, so those are options. Every option
+	lists all four under Depends, so those are options. Every boolean option
 	defaults off, because a third-party repository cannot set an option
 	default, so turn them on in options.conf. No count is given here on
 	purpose: it goes stale on the next option added, as it already did once.
@@ -468,9 +470,14 @@ Requirements
 mesa pulls dev-python/Mako and dev-python/PyYAML, so the ::python
 repository is needed as well.
 
-claude-desktop's cowork option pulls app-virtualization/qemu, which is in
-::virtualization, so that repository is needed for that option. Neither is
-a master of this one; both are ordinary dependencies.
+claude-desktop's options pull packages from repositories this one does not
+master, so each option needs its provider added. cowork needs
+::virtualization for app-virtualization/qemu. appindicator, portal,
+screencast and ssh need ::desktop, for libayatana-appindicator,
+xdg-desktop-portal and xdg-desktop-portal-gtk, pipewire and bubblewrap. ssh
+also needs ::net for socat; its openssh is in arbor. Checked with cave show
+rather than recalled. None of these is a master of this one; all are
+ordinary dependencies.
 
 
 Adding it
@@ -531,8 +538,9 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	Both flash sizes were rebuilt in separate trees and came out byte for
 	byte identical to the images built when the two shared one, so the stale
 	tree hazard had not bitten here; the separation is insurance.
-	claude-desktop builds and installs with keyring, notifications and
-	shortcuts enabled, 672 MB on disk. ldd reports no missing libraries
+
+	claude-desktop builds and installs with cowork, keyring, notifications
+	and shortcuts enabled, 672 MB on disk. ldd reports no missing libraries
 	for the application binary. chrome-sandbox is installed 0755 and no
 	file under /opt/claude-desktop carries a setuid bit. The launcher is
 	installed on PATH with its install path substituted, and the desktop
@@ -541,6 +549,29 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	unshare --user succeeds. Metadata generates and dependencies resolve
 	both at the defaults and with every option enabled, and the downloads
 	for both architectures match the sha256 the apt index publishes.
+
+	Its assertions were proved to fire rather than merely to pass, by the
+	same method: the block lifted out of the exheres and run against staged
+	images. chrome-sandbox at 0755 passes, at 4755 dies, at 2755 dies, and
+	missing dies. The 2755 case is the one the earlier test for the setuid
+	bit alone would have passed. The binary check dies when the file is not
+	executable. On the desktop entry, a renamed target and an added fifth
+	action pointing into /opt both die, and both PASSED the earlier count of
+	Exec lines, which is why that assertion was replaced; a harmless upstream
+	reformat passes, and the earlier count would have killed the build on it.
+	A widened MimeType line dies, and a missing entry dies. On the launcher,
+	an unsubstituted placeholder dies and a placeholder renamed upstream so
+	sed silently misses it dies. The payload enumeration guard dies both when
+	an install line is dropped and when upstream adds a top-level file.
+
+	One assertion was not proved and cannot be on this machine: the
+	pkg_pretend guard refusing cowork off amd64 needs armv8 to reach it.
+
+	The sh -n check on the launcher was measured rather than assumed and does
+	less than its comment first claimed. /bin/sh here is a symlink to bash,
+	so sh -n is bash -n and a bash array in that file passes it. bash --posix
+	-n accepts one too. The check is kept as a plain syntax check and the
+	comment now says only that.
 
 	claude-desktop also runs. Launched through the installed launcher the
 	way the desktop entry does, it reaches a full startup and loads
@@ -598,6 +629,16 @@ Not verified:
 	working end to end. The option is wired up and all four requirements are
 	present on this machine, which establishes that the feature can be
 	reached, not that it works.
+
+	claude-desktop has only ever been built with cowork, keyring,
+	notifications and shortcuts. appindicator, portal, screencast and ssh
+	have never been built here, so what is established for those four is that
+	their dependencies resolve, not that anything they enable works.
+
+	The payload is installed by enumerating the archive's top-level files by
+	name, so a bump that adds one would otherwise be dropped silently. An
+	assertion compares the archive's count to the installed count; the two
+	match at this version, fifteen and fifteen.
 
 	The three Arch patches apply cleanly but their effects have not been
 	exercised here; 0002 concerns a hardware cursor crash and 0005 a
