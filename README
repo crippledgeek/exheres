@@ -397,14 +397,23 @@ dev-util/claude-desktop-20.10192.1
 	bubblewrap with it, and appindicator brings graphviz and vala as build
 	dependencies.
 
-	Cowork is not enabled. It needs a qemu microVM, virtiofsd and an
-	EDK2/OVMF firmware image, and the host kernel needs CONFIG_VHOST_VSOCK,
-	which is the transport the client uses to reach the guest. virtiofsd is
-	bundled in this tree, so it is not a dependency. qemu is
-	app-virtualization/qemu in the official ::virtualization repository,
-	and the firmware is packaged separately as app-virtualization/edk2-ovmf,
-	written for exactly this purpose. So the pieces exist; what has not been
-	done is wiring the option up and exercising it.
+	Cowork sits behind the cowork option, which pulls in
+	app-virtualization/qemu and app-virtualization/edk2-ovmf. The option
+	installs nothing and changes no file: this is a prebuilt tree and the
+	paths are compiled into app.asar, so all the option does is declare what
+	has to be present.
+
+	What the application probes, read out of app.asar rather than guessed, is
+	/usr/bin/qemu-system-x86_64 as a single hardcoded path rather than a PATH
+	search; then /usr/share/OVMF/OVMF_CODE_4M.fd with OVMF_CODE.fd as a
+	fallback; then virtiofsd at /usr/libexec or /usr/bin, falling back to the
+	copy bundled in the tree, which is why virtiofsd is not a dependency. The
+	variable store is not probed at all: it is derived by replacing CODE with
+	VARS in whichever firmware path matched, which is why edk2-ovmf installs
+	a matching OVMF_VARS beside each OVMF_CODE.
+
+	The fourth requirement cannot be a dependency: the host kernel needs
+	CONFIG_VHOST_VSOCK, and /dev/kvm has to be reachable by the user.
 
 	The /usr/bin entry is a launcher rather than upstream's symlink, because
 	the application has to be started in a new session. It resolves the
@@ -437,6 +446,10 @@ Requirements
 
 mesa pulls dev-python/Mako and dev-python/PyYAML, so the ::python
 repository is needed as well.
+
+claude-desktop's cowork option pulls app-virtualization/qemu, which is in
+::virtualization, so that repository is needed for that option. Neither is
+a master of this one; both are ordinary dependencies.
 
 
 Adding it
@@ -561,8 +574,9 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 Not verified:
 
 	Cowork has never been started, so nothing is known about the microVM
-	working end to end. The firmware, qemu and the kernel transport are all
-	in place and the option itself is not wired up yet.
+	working end to end. The option is wired up and all four requirements are
+	present on this machine, which establishes that the feature can be
+	reached, not that it works.
 
 	The three Arch patches apply cleanly but their effects have not been
 	exercised here; 0002 concerns a hardware cursor crash and 0005 a
