@@ -480,6 +480,16 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	Both flash sizes were rebuilt in separate trees and came out byte for
 	byte identical to the images built when the two shared one, so the stale
 	tree hazard had not bitten here; the separation is insurance.
+	claude-desktop builds and installs with keyring, notifications and
+	shortcuts enabled, 672 MB on disk. ldd reports no missing libraries
+	for the application binary. chrome-sandbox is installed 0755 and no
+	file under /opt/claude-desktop carries a setuid bit. The symlink in
+	the host bin directory resolves, and the desktop entry and hicolor
+	icons are installed. The user-namespace sandbox it needs is
+	available: CONFIG_USER_NS is enabled and an unprivileged
+	unshare --user succeeds. Metadata generates and dependencies resolve
+	both at the defaults and with every option enabled, and the downloads
+	for both architectures match the sha256 the apt index publishes.
 
 	libglvnd-1.7.0-r1 unpacks, builds and installs.
 
@@ -528,11 +538,9 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 
 Not verified:
 
-	claude-desktop has not been built or installed here. Its metadata
-	generates, its dependencies resolve both at the defaults and with
-	every option enabled, and the downloads for both architectures were
-	checked against the sha256 the apt index publishes, but nothing has
-	been run.
+	claude-desktop has been built and installed but never launched, so
+	nothing is known about the application running, only about the
+	package.
 
 	The three Arch patches apply cleanly but their effects have not been
 	exercised here; 0002 concerns a hardware cursor crash and 0005 a

@@ -56,12 +56,15 @@ PLATFORMS="~amd64 ~armv8"
 # puts audio and printing: libasound and libcups ARE linked, so they are not
 # options, which is the opposite of what the Recommends list suggests.
 #
-# NOT OFFERED, the fourth exclusion class: Cowork needs qemu, virtiofsd and an
-# EDK2/OVMF firmware image. ovmf and edk2 are in no Exherbo repository at all,
-# and qemu and virtiofsd only in ::virtualization and ::mixi, neither synced
-# here. Gentoo gates all three behind a cowork flag and bridges Debian's
-# firmware paths with compat symlinks into /usr/share/OVMF; that is the shape
-# to copy if those packages ever arrive.
+# NOT OFFERED, the fourth exclusion class: Cowork needs a qemu microVM, virtiofsd
+# and an EDK2/OVMF firmware image, and the host kernel needs CONFIG_VHOST_VSOCK,
+# the transport the client uses to reach the guest. virtiofsd is bundled in this
+# tree, so it is not a dependency. app-virtualization/qemu is in the official
+# ::virtualization repository. The firmware is the gap: no official repository
+# packages it, and the only Exherbo packaging of it is app-virtualization/edk2-ovmf
+# in the unofficial ::CleverCloud. Gentoo gates all three behind a cowork flag and
+# bridges Debian's firmware paths with compat symlinks into /usr/share/OVMF; that
+# is the shape to copy once a firmware package exists here.
 MYOPTIONS="
     ( platform: amd64 armv8 )
     ( providers: eudev systemd ) [[ number-selected = exactly-one ]]
@@ -254,8 +257,11 @@ pkg_postinst() {
     fi
 
     elog ""
-    elog "Cowork is not available in this package: it needs qemu, virtiofsd and an"
-    elog "OVMF firmware image, and no synced repository packages all three."
+    elog "Cowork is not enabled in this package. virtiofsd is bundled in the tree"
+    elog "and app-virtualization/qemu is in ::virtualization, but an EDK2/OVMF"
+    elog "firmware image is packaged in no official repository. The host kernel"
+    elog "also needs CONFIG_VHOST_VSOCK, the transport the client uses to reach"
+    elog "the guest."
 }
 
 pkg_postrm() {
