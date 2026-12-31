@@ -269,7 +269,8 @@ app-virtualization/edk2-ovmf-202611
 	so the plain build is the 4 MB image and the 2 MB one needs FD_SIZE_2MB
 	passed explicitly.
 
-	Twenty-four options, derived by reading every DEFINE reachable from
+	Twenty-five options, twenty-four of them backed by a build macro and
+	derived by reading every DEFINE reachable from
 	OvmfPkgX64.dsc. The seven that are not genuine choices are named in the
 	exheres with the reason each is excluded. Every macro that applies is
 	passed explicitly on the build line, so for those the dsc's own defaults
@@ -277,7 +278,7 @@ app-virtualization/edk2-ovmf-202611
 	what ends up in the image.
 
 	An exheres cannot set an option default and nothing is shipped that
-	could, so on a fresh install all twenty-four are OFF, which is not what
+	could, so on a fresh install all twenty-five are OFF, which is not what
 	upstream builds. To reproduce what OvmfPkgX64.dsc and its includes set
 	for themselves, enable exactly these:
 
@@ -289,12 +290,20 @@ app-virtualization/edk2-ovmf-202611
 	is, because these images land at the paths every qemu and libvirt guest
 	on the host reads, so it becomes the host's default firmware: it has TPM
 	1.2 and confidential-computing measurement, and a network stack with
-	iSCSI, legacy PXE and unauthenticated plain HTTP all permitted. It has
+	iSCSI and legacy PXE. Plain HTTP is permitted too, though with the HTTP
+	drivers and HTTP boot both off nothing in that build uses it. It has
 	no Secure Boot, no SMM, no TPM 2.0 and no standalone management mode.
 	With no options enabled at all it has none of them and no network stack
 	either. Nothing here enrols Secure Boot keys; the shipped variable store
 	is upstream's empty template, so a secure-boot build comes up in setup
 	mode until keys are enrolled, which is the user's own step.
+
+	secure-boot is the one option not free to set on its own. Without smm the
+	variable store is plain flash the guest can rewrite, so the firmware would
+	report Secure Boot while the key database stayed editable from inside the
+	guest. Enabling it without smm is refused at resolve time, before anything
+	is fetched. The combination is still reachable, because upstream supports
+	it: enable unsafe-varstore as well and it builds.
 
 	Those defaults are not the ones the network include suggests.
 	OvmfPkgX64.dsc sets seven network macros before including
@@ -307,11 +316,15 @@ app-virtualization/edk2-ovmf-202611
 	The submodule directories arrive empty, because a GitHub archive tarball
 	records submodule paths but not revisions. That is why src_prepare rmdirs
 	each one before linking the real tree in: the rmdir only succeeds while
-	that stays true, so it doubles as a check on the assumption. Five
+	that stays true, so it doubles as a check on half the assumption: the
+	directory was empty, but ln -s succeeds against a target that does not
+	exist, so a changed upstream layout would give a dangling link and fail
+	later at compile time instead. Five
 	submodules are filled, being those this configuration compiles, two from
 	release tarballs and three from pinned commits. edk2 carries others at
 	this tag that are left empty; an unfilled one that a future option needs
-	fails the build loudly rather than silently. edk2 pins openssl 3.5.7 and mbedtls 3.6.6 at this tag while the
+	fails the build loudly rather than silently. edk2 pins openssl 3.5.7 and
+	mbedtls 3.6.6 at this tag while the
 	current series heads are 3.5.10 and 3.6.8; those pins are upstream's and
 	are not bumped here.
 
