@@ -397,10 +397,27 @@ dev-util/claude-desktop-20.10192.1
 	bubblewrap with it, and appindicator brings graphviz and vala as build
 	dependencies.
 
-	Cowork is not offered. It needs qemu, virtiofsd and an EDK2/OVMF
-	firmware image. ovmf and edk2 are packaged in no Exherbo repository at
-	all, and qemu and virtiofsd only in ::virtualization and ::mixi,
-	neither of which is a master here.
+	Cowork is not enabled. It needs a qemu microVM, virtiofsd and an
+	EDK2/OVMF firmware image, and the host kernel needs CONFIG_VHOST_VSOCK,
+	which is the transport the client uses to reach the guest. virtiofsd is
+	bundled in this tree, so it is not a dependency. qemu is
+	app-virtualization/qemu in the official ::virtualization repository,
+	and the firmware is packaged separately as app-virtualization/edk2-ovmf,
+	written for exactly this purpose. So the pieces exist; what has not been
+	done is wiring the option up and exercising it.
+
+	The /usr/bin entry is a launcher rather than upstream's symlink, because
+	the application has to be started in a new session. It resolves the
+	user's environment by spawning an interactive login shell, and an
+	interactive bash that finds itself in a background process group signals
+	its own process group to stop and waits to be foregrounded. On a session
+	started with startx that group is the entire desktop, so launching the
+	application stopped twenty-three processes here, the window manager and
+	the panel among them, and looked exactly like a hang. Starting it in a
+	new session removes the controlling terminal, so the shell skips job
+	control and signals nothing. The full reasoning is in
+	files/launcher.sh, and it is upstream's bug rather than this
+	repository's.
 
 	~/.claude is shared with dev-util/claude-code-bin, so signing into
 	this application can change the command-line tool's login state.
@@ -483,13 +500,18 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	claude-desktop builds and installs with keyring, notifications and
 	shortcuts enabled, 672 MB on disk. ldd reports no missing libraries
 	for the application binary. chrome-sandbox is installed 0755 and no
-	file under /opt/claude-desktop carries a setuid bit. The symlink in
-	the host bin directory resolves, and the desktop entry and hicolor
-	icons are installed. The user-namespace sandbox it needs is
+	file under /opt/claude-desktop carries a setuid bit. The launcher is
+	installed on PATH with its install path substituted, and the desktop
+	entry and hicolor icons are installed. The user-namespace sandbox it needs is
 	available: CONFIG_USER_NS is enabled and an unprivileged
 	unshare --user succeeds. Metadata generates and dependencies resolve
 	both at the defaults and with every option enabled, and the downloads
 	for both architectures match the sha256 the apt index publishes.
+
+	claude-desktop also runs. Launched through the installed launcher the
+	way the desktop entry does, it reaches a full startup and loads
+	claude.ai, with twelve processes, its own session and no controlling
+	terminal, and nothing on the system stopped.
 
 	libglvnd-1.7.0-r1 unpacks, builds and installs.
 
@@ -538,9 +560,9 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 
 Not verified:
 
-	claude-desktop has been built and installed but never launched, so
-	nothing is known about the application running, only about the
-	package.
+	Cowork has never been started, so nothing is known about the microVM
+	working end to end. The firmware, qemu and the kernel transport are all
+	in place and the option itself is not wired up yet.
 
 	The three Arch patches apply cleanly but their effects have not been
 	exercised here; 0002 concerns a hardware cursor crash and 0005 a
