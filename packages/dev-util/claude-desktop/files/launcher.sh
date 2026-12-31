@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Launcher for dev-util/claude-desktop.
 # The install path below is substituted at build time.
 #
@@ -33,4 +33,15 @@
 # bundle uses detached spawns in 52 other places, so the omission looks like an
 # oversight. If upstream detaches that call the launcher becomes redundant and
 # can go.
-exec setsid --fork @@DESTDIR@@/claude-desktop "$@"
+#
+# --wait as well as --fork, so the launcher returns the application's exit
+# status instead of 0. Measured here: --fork alone returns in 1 ms with status
+# 0 whatever happens, while --wait --fork returns the real status and still
+# places the child in a new session, so the fix above is unaffected.
+#
+# The interpreter is /bin/sh rather than env, deliberately. This file is
+# installed into the system bin directory and started by a desktop entry, so
+# resolving the interpreter through the invoking PATH would hand that choice
+# to whatever environment happened to launch it. On Exherbo /bin/sh is part of
+# the base layout, which is the one thing about the user's system we do know.
+exec setsid --wait --fork @@DESTDIR@@/claude-desktop "$@"

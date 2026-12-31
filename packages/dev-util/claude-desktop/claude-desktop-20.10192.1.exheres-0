@@ -18,7 +18,14 @@ so that a direct download becomes apt-managed. Extraction never runs postinst,
 and the registration files are not in the archive, so nothing here touches
 another package manager. The same postinst also writes an unconfined AppArmor
 profile, registers a GNOME Shell search provider and registers three MIME
-types; none of that is reproduced here.
+types. The AppArmor profile and the search provider are not reproduced here,
+because extraction never runs postinst. THE MIME TYPES ARE, by a different
+route: upstream's desktop entry carries them on its MimeType line, this package
+installs that file as shipped, and freedesktop-desktop_pkg_postinst runs
+update-desktop-database over it. One of the three is the x-scheme-handler/claude
+URL handler, which the entry's own three actions depend on, so it is kept rather
+than stripped; ::desktop ships chromium, firefox and thunderbird registering
+scheme handlers the same way.
 "
 HOMEPAGE="https://claude.ai/download"
 
@@ -95,7 +102,7 @@ MYOPTIONS="
         description = [ File dialogs and screen sharing through xdg-desktop-portal; a backend is needed as well ]
     ]]
     screencast [[
-        description = [ Screen capture through PipeWire ]
+        description = [ Screen capture through PipeWire, which is the portal's path rather than an independent one; the X11 path uses XShm and needs neither. Not constrained to require portal, because the portal may come from elsewhere ]
     ]]
     shortcuts [[
         description = [ Global shortcuts on X11 through libXtst; native Wayland uses the GlobalShortcuts portal instead ]
@@ -117,7 +124,7 @@ DEPENDENCIES="
         dev-libs/nss
         net-print/cups
         sys-apps/dbus
-        sys-apps/util-linux
+        sys-apps/util-linux [[ description = [ for setsid, which the launcher calls rather than any binary linking against it ] ]]
         sys-libs/glibc
         sys-libs/libgcc:*
         sys-sound/alsa-lib
@@ -136,8 +143,10 @@ DEPENDENCIES="
         x11-libs/pango
         appindicator? ( dev-libs/libayatana-appindicator )
         cowork? (
-            app-virtualization/edk2-ovmf
-            app-virtualization/qemu
+            platform:amd64? (
+                app-virtualization/edk2-ovmf
+                app-virtualization/qemu[amd64]
+            )
         )
         keyring? ( dev-libs/libsecret:1 )
         notifications? ( x11-libs/libnotify )
@@ -168,6 +177,19 @@ WORK="${WORKBASE}"
 
 CLAUDE_DEST=/opt/${PN}
 
+# Cowork is amd64-only here, and the dependency above says so by being scoped.
+# On its own that would leave the option resolving cleanly on armv8 and doing
+# nothing, which is the silent no-op this package should not ship: there is no
+# OVMF for arm64 in any repository reachable from here, app-virtualization/edk2-ovmf
+# is PLATFORMS="~amd64" and builds OvmfX64 only, and the application probes
+# qemu-system-aarch64 on that platform in any case. Refuse it in pretend, before
+# anything is fetched, so the answer is a sentence rather than a VM that never boots.
+pkg_pretend() {
+    if option cowork && ! option platform:amd64 ; then
+        die "cowork is amd64-only in this repository: no OVMF firmware is packaged for arm64, and the application probes qemu-system-aarch64 there."
+    fi
+}
+
 pkg_setup() {
     exdirectory --allow /opt
 }
@@ -190,11 +212,22 @@ src_prepare() {
     # will be installed as, and substitute the install path into it.
     edo cp "${FILES}"/launcher.sh "${TEMP}"/${PN}
     edo sed -i -e "s:@@DESTDIR@@:${CLAUDE_DEST}:g" "${TEMP}"/${PN}
+
+    # Same two checks dev-util/claude-code-bin makes on its own launcher, for
+    # the same reason: a placeholder that is renamed or added later would
+    # otherwise ship verbatim, and the installed launcher would exec a relative
+    # path resolved against the caller's working directory.
+    edo grep -qF "${CLAUDE_DEST}" "${TEMP}"/${PN}
+    if grep -q '@@' "${TEMP}"/${PN} ; then
+        die "an unsubstituted placeholder remains in the launcher"
+    fi
+
+    # sh, not bash: the launcher declares #!/bin/sh, and bash -n would accept
+    # a bashism that the real interpreter rejects.
+    edo sh -n "${TEMP}"/${PN}
 }
 
 src_install() {
-    local sized
-
     exeinto ${CLAUDE_DEST}
     # UPSTREAM SHIPS chrome-sandbox AS -rwsr-xr-x, SO THE SETUID BIT IS PRESENT
     # IN THE ARCHIVE AND HAS TO BE DROPPED RATHER THAN SIMPLY NOT SET. doexe
@@ -224,6 +257,10 @@ src_install() {
     # resources/ carries seven executables of its own, among them virtiofsd,
     # cowork-linux-helper, claude-ssh-askpass, chrome-native-host and the
     # bundled github MCP server, so it goes in executable as discord-bin's does.
+    # locales/ is data and does not need the mode, but it is swept into the
+    # same insopts rather than ordered around it: install -m REWRITES the mode
+    # on every file, which is what makes the no-setuid claim below true of the
+    # whole tree by construction rather than by inspection.
     insopts -m0755
     doins -r "${WORK}"/usr/lib/${PN}/locales
     doins -r "${WORK}"/usr/lib/${PN}/resources
@@ -250,11 +287,23 @@ src_install() {
 
     # Assert the sandbox came out unprivileged. This is the one mode in the
     # package that can be wrong without anything failing at build time, and the
-    # failure is a Chromium running as root.
-    [[ -u ${IMAGE}${CLAUDE_DEST}/chrome-sandbox ]] \
-        && die "chrome-sandbox was installed setuid; it must be 0755"
+    # failure is a Chromium running as root. The exact mode is asserted rather
+    # than the absence of one bit: a -u test passes a setgid or world-writable
+    # file, and arbor's form is to assert the good state with || die rather
+    # than trap the bad one with && die.
+    [[ $(stat -c%a "${IMAGE}${CLAUDE_DEST}"/chrome-sandbox) == 755 ]] \
+        || die "chrome-sandbox must be installed 0755; upstream ships it 4755 and a setuid Chromium is what this guards against"
     [[ -x ${IMAGE}${CLAUDE_DEST}/${PN} ]] \
         || die "the application binary was not installed"
+
+    # The launcher is only reached if the desktop entry goes through it, and
+    # that entry is upstream's file installed as shipped, so this asserts a
+    # claim about someone else's file rather than our own. If a bump points
+    # Exec= at an absolute path inside the tree, the launcher is bypassed, the
+    # build still succeeds, and the desktop-stopping bug returns silently on a
+    # startx session. Four, because the entry has a main Exec and three actions.
+    [[ $(grep -c '^Exec=claude-desktop' "${IMAGE}"/usr/share/applications/com.anthropic.Claude.desktop) -eq 4 ]] \
+        || die "the desktop entry no longer routes all four Exec lines through the launcher"
 }
 
 pkg_postinst() {
@@ -291,8 +340,16 @@ pkg_postinst() {
         elog ""
         elog "Cowork needs CONFIG_VHOST_VSOCK in the RUNNING kernel, which no"
         elog "dependency can express. /dev/vhost-vsock is the thing to check for;"
-        elog "without it the microVM cannot be reached. Starting a guest also"
-        elog "needs /dev/kvm, so the user has to be in the kvm group."
+        elog "without it the microVM cannot be reached, and note that existing"
+        elog "is not the same as being readable by you. Starting a guest also"
+        elog "needs /dev/kvm."
+        elog ""
+        elog "Both of those are host-wide grants, not per-application ones. The"
+        elog "kvm group is given to the login and applies to everything that runs"
+        elog "as you, which here includes a browser engine with a JIT. AF_VSOCK"
+        elog "also has no netfilter hooks, so a channel on it is not visible to"
+        elog "any local firewall rule. The option itself changes nothing; this"
+        elog "note is about what following these instructions changes."
     else
         elog ""
         elog "Built without the cowork option. That removes nothing, since this is"
