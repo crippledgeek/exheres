@@ -371,7 +371,17 @@ dev-util/claude-desktop-20.10192.1
 	never runs postinst and none of those files are in the archive, so
 	nothing here touches another package manager. The same postinst also
 	writes an unconfined AppArmor profile, registers a GNOME Shell search
-	provider and claims three MIME types, none of it reproduced here.
+	provider and claims three MIME types. The first two are not reproduced
+	here, because extraction never runs postinst. The MIME types are, by a
+	different route, and the earlier wording claiming otherwise was wrong.
+	Upstream's desktop entry carries them on its MimeType line, this package
+	installs that file as shipped, and freedesktop-desktop_pkg_postinst runs
+	update-desktop-database over it. One of the three is x-scheme-handler/claude,
+	so any application that opens a claude:// URL reaches this one. That is
+	kept rather than stripped: the entry's own three actions are claude://
+	links, and ::desktop ships chromium, firefox and thunderbird registering
+	scheme handlers the same way. ::virtualization's wine shows the other
+	route if it is ever wanted, deleting the line in src_prepare.
 
 	chrome-sandbox ships setuid root in the archive, and Gentoo's ebuild
 	sets 4711 on it. This package installs it 0755 through doexe, as
@@ -387,15 +397,16 @@ dev-util/claude-desktop-20.10192.1
 	and libcups are in the binary's NEEDED set, so audio and printing are
 	unconditional even though Debian only recommends them. libnotify,
 	libsecret, libXtst and PipeWire are absent from it, although Debian
-	lists all four under Depends, so those are options. Seven options in
-	all, and all seven default off, because a third-party repository
-	cannot set an option default, so turn them on in options.conf.
+	lists all four under Depends, so those are options. Every option
+	defaults off, because a third-party repository cannot set an option
+	default, so turn them on in options.conf. No count is given here on
+	purpose: it goes stale on the next option added, as it already did once.
 
-	At the defaults it resolves to one package and 189 MiB. With every
-	option enabled it is thirteen: the portal brings GStreamer,
-	gst-plugins-base, eclectic-gstreamer, orc, fuse, json-glib and
-	bubblewrap with it, and appindicator brings graphviz and vala as build
-	dependencies.
+	At the defaults it resolves to one package and 189 MiB. Options cost
+	more than their own size: the portal brings GStreamer, gst-plugins-base,
+	eclectic-gstreamer, orc, fuse, json-glib and bubblewrap with it,
+	appindicator brings graphviz and vala as build dependencies, and cowork
+	brings qemu and the OVMF firmware.
 
 	Cowork sits behind the cowork option, which pulls in
 	app-virtualization/qemu and app-virtualization/edk2-ovmf. The option
@@ -413,7 +424,17 @@ dev-util/claude-desktop-20.10192.1
 	a matching OVMF_VARS beside each OVMF_CODE.
 
 	The fourth requirement cannot be a dependency: the host kernel needs
-	CONFIG_VHOST_VSOCK, and /dev/kvm has to be reachable by the user.
+	CONFIG_VHOST_VSOCK, and both /dev/vhost-vsock and /dev/kvm have to be
+	reachable by the user rather than merely present. Those are host-wide
+	grants: the kvm group is given to the login, not to this application.
+
+	Cowork is amd64 only here. The dependency is scoped with platform:amd64?
+	and pkg_pretend refuses the option anywhere else, because no OVMF is
+	packaged for arm64 in any repository reachable from this one and the
+	application probes qemu-system-aarch64 on that platform in any case. The
+	qemu dependency pins [amd64], which is the option that builds the
+	x86_64-softmmu target, since the probe is one hardcoded binary path
+	rather than a search.
 
 	The /usr/bin entry is a launcher rather than upstream's symlink, because
 	the application has to be started in a new session. It resolves the
