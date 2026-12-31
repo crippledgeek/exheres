@@ -251,6 +251,53 @@ app-crypt/openpgp-keys-anthropic-claude-code-20260330
 	out of the manifest it signs and record that in claude-code-bin's
 	Manifest.
 
+app-virtualization/edk2-ovmf-202611
+
+	UEFI firmware images for virtual machines, built from TianoCore EDK II.
+	Written because dev-util/claude-desktop needs an OVMF image for its
+	Cowork microVM and no official repository packages one. The only other
+	Exherbo packaging of it is in the unofficial ::CleverCloud, whose
+	structure this is derived from, so that author's copyright line is kept
+	above ours.
+
+	It installs to /usr/share/OVMF under both the plain and the _4M names.
+	That is not a style choice. The cowork-linux-helper binary inside
+	claude-desktop has /usr/share/OVMF/OVMF_CODE.fd and
+	/usr/share/OVMF/OVMF_CODE_4M.fd compiled into it, while the reference
+	package installs to /usr/share/ovmf/X64, which nothing looks in. Both
+	flash sizes are therefore built. The dsc defaults FD_SIZE_IN_KB to 4096,
+	so the plain build is the 4 MB image and the 2 MB one needs FD_SIZE_2MB
+	passed explicitly.
+
+	Twenty-four options, derived by reading every DEFINE reachable from
+	OvmfPkgX64.dsc. The seven that are not genuine choices are named in the
+	exheres with the reason each is excluded. Every macro is passed
+	explicitly on the build line, so the dsc's own defaults never apply and
+	/etc/paludis/options.conf.d/edk2-ovmf.conf is the only thing deciding
+	what ends up in the image. The one shipped alongside reproduces
+	OvmfPkgX64's defaults exactly.
+
+	Those defaults are not the ones the network include suggests.
+	OvmfPkgX64.dsc sets seven network macros before including
+	NetworkPkg/NetworkDefines.dsc.inc, and every define in that include is
+	wrapped in !ifndef, so the platform's values win and the include only
+	supplies what the platform left unset. Reading the include alone enables
+	TLS, IPv6 and HTTP boot and disables iSCSI and plain HTTP connections,
+	all five the wrong way round.
+
+	The submodule directories arrive empty, because a GitHub archive tarball
+	records submodule paths but not revisions. That is why src_prepare rmdirs
+	each one before linking the real tree in: the rmdir only succeeds while
+	that stays true, so it doubles as a check on the assumption. Five
+	submodules are filled, two from release tarballs and three from pinned
+	commits. edk2 pins openssl 3.5.7 and mbedtls 3.6.6 at this tag while the
+	current series heads are 3.5.10 and 3.6.8; those pins are upstream's and
+	are not bumped here.
+
+	Two assertions guard the installed images, because a build can succeed
+	and still produce one of the wrong flash size, and that would surface
+	only as a guest failing to boot.
+
 Requirements
 ------------
 
@@ -292,6 +339,10 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	modules load, and nvidia-smi reports the card as an unprivileged
 	user. With every module unloaded and every device node removed,
 	nvidia-modprobe brings the driver up on demand without privileges.
+
+	edk2-ovmf builds and installs with the shipped option set. OVMF_4M.fd
+	is exactly 4 MB and OVMF.fd exactly 2 MB, their CODE and VARS halves sum
+	to those figures, and the package owns all six installed files.
 
 	libglvnd-1.7.0-r1 unpacks, builds and installs.
 
@@ -343,6 +394,11 @@ Not verified:
 	The three Arch patches apply cleanly but their effects have not been
 	exercised here; 0002 concerns a hardware cursor crash and 0005 a
 	suspend path, neither of which has been reached on this machine.
+
+	No guest has booted the edk2-ovmf firmware, so what is established is
+	the build and the install rather than the firmware working. Its two size
+	assertions have also not been proved to fire by deliberately breaking
+	them.
 
 	Nothing is tested on any other card, architecture or kernel.
 
