@@ -235,17 +235,24 @@ src_prepare() {
     # the same reason: a placeholder that is renamed or added later would
     # otherwise ship verbatim, and the installed launcher would exec a relative
     # path resolved against the caller's working directory.
-    # One check on the exec line itself, rather than two checks that the
+    # Whole-line equality on the exec line, rather than checks that the
     # substituted paths appear somewhere in the file. Two separate greps are
-    # satisfied by a comment that happens to name either path, and grep -F is
-    # satisfied by a substring, so a launcher execing ${CLAUDE_DEST}/${PN}-bin
-    # passes a fixed-string check on ${CLAUDE_DEST}/${PN} while pointing at a
-    # file that was never installed. Both measured. Anchoring on ^exec also
-    # establishes the order of the two substitutions and that the launcher
-    # execs at all rather than backgrounding.
-    edo grep -qxF "exec /usr/$(exhost --target)/bin/setsid --wait --fork ${CLAUDE_DEST}/${PN} \"\$@\"" \
-        "${TEMP}"/${PN}
-    ! grep -q '@@' "${TEMP}"/${PN} \
+    # satisfied by a comment that happens to name either path, and a plain
+    # fixed-string check is satisfied by a substring, so a launcher execing
+    # ${CLAUDE_DEST}/${PN}-bin would pass one on ${CLAUDE_DEST}/${PN} while
+    # pointing at a file that was never installed. Both measured. -x with -F is
+    # what removes the substring problem, so -F is right here and a regex would
+    # be the weaker form. Matching the whole line also establishes the order of
+    # the two substitutions, that the launcher execs rather than backgrounding,
+    # and what else is on the line, which a prefix match does not: --no-sandbox
+    # appended to our own exec line passed the prefix form. Measured.
+    grep -qxF "exec /usr/$(exhost --target)/bin/setsid --wait --fork ${CLAUDE_DEST}/${PN} \"\$@\"" \
+        "${TEMP}"/${PN} \
+        || die "the launcher's exec line is not the expected whole line, so either a substitution missed or launcher.sh was changed; the literal here and the file are meant to move together"
+    # Comments excluded: the launcher's own comment block explains both
+    # placeholders at length, so naming one in prose would stop the build.
+    # Not live today only because the current wording happens not to.
+    ! grep -v '^[[:space:]]*#' "${TEMP}"/${PN} | grep -q '@@' \
         || die "an unsubstituted placeholder remains in the launcher"
 
     # A syntax check by /bin/sh itself, named explicitly rather than as sh,
@@ -329,7 +336,7 @@ src_install() {
     # Symlinks are counted as well as regular files: doexe and doins dereference
     # them, so a dropped link is invisible to a -type f count, and Chromium trees
     # do ship top-level .so links in some builds.
-    local in_archive in_image share_archive share_image share_dirs lib_dirs
+    local in_archive in_image share_archive share_image share_dir lib_dir
     in_archive=$(find "${WORK}"/usr/lib/${PN} -maxdepth 1 \( -type f -o -type l \) | wc -l)
     in_image=$(find "${IMAGE}${CLAUDE_DEST}" -maxdepth 1 \( -type f -o -type l \) | wc -l)
     [[ ${in_archive} -eq ${in_image} ]] \
@@ -349,12 +356,27 @@ src_install() {
     # sixth appearing is a build failure instead of a silent omission. The
     # first run of this assertion caught the expectation being wrong, which is
     # the whole argument for writing it.
-    lib_dirs=$(find "${WORK}"/usr/lib/${PN} -maxdepth 1 -mindepth 1 -type d -printf '%f\n' | sort | tr '\n' ' ')
-    [[ ${lib_dirs} == "locales resources " ]] \
-        || die "the archive's usr/lib/${PN} now holds the directories ${lib_dirs}rather than locales and resources, so something new is present and is not being installed"
-    share_dirs=$(find "${WORK}"/usr/share -maxdepth 1 -mindepth 1 -type d -printf '%f\n' | sort | tr '\n' ' ')
-    [[ ${share_dirs} == "applications doc icons lintian pixmaps " ]] \
-        || die "the archive's usr/share now holds ${share_dirs}rather than the five expected, so something new is present and is not being installed"
+    # Allowlists rather than exact-set equality, on both trees. Equality dies on
+    # a removal as well as an addition, and a removal here is benign: doc and
+    # lintian are Debian packaging artefacts this package does not install, so
+    # upstream dropping a lintian override would have stopped the build with a
+    # message saying something new was present. The repair for that is to paste
+    # the new set in, and the second time anyone meets it the pin gets deleted,
+    # which is the one assertion that would catch a dbus-1 service directory
+    # appearing. An allowlist only fires on what it is for, and its repair is to
+    # review the new directory and add it, which leaves the guard intact.
+    while IFS= read -r lib_dir ; do
+        case ${lib_dir} in
+            locales|resources) ;;
+            *) die "the archive's usr/lib/${PN} holds a directory this package has not reviewed, so something new is present and is not being installed: ${lib_dir}" ;;
+        esac
+    done < <(find "${WORK}"/usr/lib/${PN} -maxdepth 1 -mindepth 1 -type d -printf '%f\n')
+    while IFS= read -r share_dir ; do
+        case ${share_dir} in
+            applications|doc|icons|lintian|pixmaps) ;;
+            *) die "the archive's usr/share holds a directory this package has not reviewed, so something new is present and is not being installed: ${share_dir}" ;;
+        esac
+    done < <(find "${WORK}"/usr/share -maxdepth 1 -mindepth 1 -type d -printf '%f\n')
 
     # The mode argument above is about how files got here, not about what is
     # there, and it holds only while every file arrives through doins or doexe.
@@ -409,7 +431,7 @@ src_install() {
     # build still succeeds, and the desktop-stopping bug returns silently on a
     # startx session. The entry currently has a main Exec and three actions, and
     # the assertion below is deliberately indifferent to how many there are.
-    local entry exec_count bad_exec exec_line exec_token mime mime_type
+    local entry exec_count bad_exec exec_line exec_token mime mime_value mime_type dbus_line dbus_value
     local -a exec_tokens mime_types
     entry="${IMAGE}"/usr/share/applications/com.anthropic.Claude.desktop
     [[ -f ${entry} ]] || die "the desktop entry was not installed"
@@ -471,8 +493,20 @@ src_install() {
     # session are never reached, and whether a given desktop falls back to Exec
     # is implementation-dependent, which is the worst shape: the bug returns on
     # some desktops and not others with no build failure anywhere.
-    ! grep -q '^[[:space:]]*DBusActivatable[[:space:]]*=[[:space:]]*true' "${entry}" \
-        || die "the desktop entry is D-Bus activatable, which bypasses the ${PN} launcher"
+    # An allowlist over the value, not a match on one spelling of true. GLib
+    # reads 1 as TRUE exactly as it reads true, measured with
+    # g_key_file_get_boolean and confirmed with g_app_info_launch under
+    # dbus-run-session: both take the org.freedesktop.Application path and
+    # neither reaches the launcher. TRUE and yes are rejected by GLib as
+    # uninterpretable, and they die here too, deliberately: a bump carrying one
+    # is worth a human look. read -r trims the way GLib trims.
+    while IFS= read -r dbus_line ; do
+        read -r dbus_value <<<"${dbus_line#*=}"
+        case ${dbus_value} in
+            false|0) ;;
+            *) die "the desktop entry's DBusActivatable is ${dbus_value}, which bypasses the ${PN} launcher; GLib reads 1 as true as well as true itself" ;;
+        esac
+    done < <(grep '^[[:space:]]*DBusActivatable[[:space:]]*=' "${entry}")
     ! grep '^[[:space:]]*TryExec[[:space:]]*=' "${entry}" \
         | grep -qv "^[[:space:]]*TryExec[[:space:]]*=[[:space:]]*${PN}[[:space:]]*$" \
         || die "the desktop entry has a TryExec that is not ${PN}"
@@ -483,16 +517,24 @@ src_install() {
     # retires the guard exactly the way bumping the Exec count would have. This
     # passes a reorder and dies on anything added.
     [[ $(grep -c '^[[:space:]]*MimeType[[:space:]]*=' "${entry}") -eq 1 ]] \
-        || die "the desktop entry does not carry exactly one MimeType line; GLib resolves a duplicate key to the last occurrence and the check below reads one line"
+        || die "the desktop entry does not carry exactly one MimeType line; one is required because the check below reads a single line, and a duplicate key would be resolved by GLib to the last occurrence rather than the one read here"
     mime=$(grep '^[[:space:]]*MimeType[[:space:]]*=' "${entry}")
-    IFS=';' read -ra mime_types <<<"${mime#*=}"
+    # Default-IFS read to drop the space the key match tolerates, which is the
+    # same mechanism the Exec loop relies on. Measured against
+    # g_key_file_get_string_list: GLib strips whitespace after the equals sign
+    # but keeps it after a semicolon, so "a/b; c/d" really does yield " c/d" as
+    # an element. The value is trimmed once and the elements are not, which is
+    # what the parser does; a type carrying a leading space is malformed and
+    # dying on it is the point.
+    read -r mime_value <<<"${mime#*=}"
+    IFS=';' read -ra mime_types <<<"${mime_value}"
     for mime_type in "${mime_types[@]}" ; do
         case ${mime_type} in
             x-scheme-handler/claude|application/vnd.anthropic.mcpb|application/vnd.anthropic.skill) ;;
             *) die "the desktop entry claims an unexpected MIME type and must be reviewed before this bump ships: ${mime_type}" ;;
         esac
     done
-    [[ ${mime} == *x-scheme-handler/claude* ]] \
+    [[ ${mime_value} == *x-scheme-handler/claude* ]] \
         || die "the desktop entry no longer registers the claude:// scheme handler"
 }
 

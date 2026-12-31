@@ -638,7 +638,8 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	controls can only name what has already been thought of, and four switches
 	walked past it, measured: --disable-seccomp-filter-sandbox,
 	--renderer-cmd-prefix, --gpu-launcher and --browser-subprocess-path, which
-	are worse than --no-sandbox because they replace or wrap the subprocess
+	the last three of which are worse than --no-sandbox because they replace or
+	wrap the subprocess
 	binary outright. It is an allowlist over the Exec tokens now, the same
 	shape as the MIME check, so anything unrecognised stops the build. The real
 	entry passes, and those four plus --no-sandbox all die.
@@ -676,7 +677,45 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	less than its comment first claimed. /bin/sh here is a symlink to bash,
 	so sh -n is bash -n and a bash array in that file passes it. bash --posix
 	-n accepts one too. The check is kept as a plain syntax check and the
-	comment now says only that.
+	comment now says only that. It was then proved to fire: /bin/sh -n over a
+	launcher with an unterminated if reports the syntax error and exits
+	non-zero.
+
+	A sixth round found a fourth depth of the same hole, and this one is in a
+	value rather than a key. The DBusActivatable guard matched the literal
+	true. GLib's boolean parser reads 1 as TRUE as well, measured with
+	g_key_file_get_boolean and confirmed one level up with g_app_info_launch
+	under dbus-run-session, where an entry carrying either value takes the
+	org.freedesktop.Application path and never reaches the launcher. So
+	DBusActivatable=1 walked past it. It is an allowlist over the value now,
+	passing only false and 0; true, 1, TRUE and the spaced form all die.
+
+	That round also caught a false positive introduced by the fifth. Trimming
+	moved when the MIME split changed to IFS=';', which makes whitespace stop
+	being a separator, so a spec-legal "MimeType = a;b" reached the loop with a
+	space on the first element and died, while GLib read the same line clean.
+	Measured against g_key_file_get_string_list, which also settles how far to
+	trim: GLib strips whitespace after the equals sign and keeps it after a
+	semicolon, so the value is trimmed once and the elements are not. A space
+	after the equals sign passes and a space after a semicolon dies, which is
+	what the parser does.
+
+	The directory pins became allowlists for the same reason. Exact-set
+	equality dies on a removal as well as an addition, and a removal is benign
+	here: doc and lintian are Debian packaging artefacts this package does not
+	install, so upstream dropping a lintian override would have stopped the
+	build with a message saying something new was present. Proved: the dropped
+	override now passes and an added dbus-1 directory still dies, naming it.
+
+	That difference is the general rule worth keeping, and it is the one thing
+	from six rounds that applies beyond this package. An assertion's repair path
+	matters as much as its predicate. When an allowlist fires, the repair is to
+	review the new token and add it, and the guard survives. When an equality
+	fires, the repair is to paste the new value in, and the second time anyone
+	meets it the guard is deleted. So the Exec token and MIME element allowlists
+	are expected to fire on ordinary bumps and that is correct: the message says
+	the argument has not been reviewed, and the fix is to review it and add one
+	token, never to drop the arm.
 
 	claude-desktop also runs. Launched through the installed launcher the
 	way the desktop entry does, it reaches a full startup and loads
