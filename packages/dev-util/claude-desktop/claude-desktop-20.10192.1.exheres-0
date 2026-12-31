@@ -103,6 +103,7 @@ DEPENDENCIES="
         dev-libs/nss
         net-print/cups
         sys-apps/dbus
+        sys-apps/util-linux
         sys-libs/glibc
         sys-libs/libgcc:*
         sys-sound/alsa-lib
@@ -164,6 +165,15 @@ src_unpack() {
     edo tar xf data.tar.xz
 }
 
+src_prepare() {
+    default
+
+    # Same shape as net-im/discord-bin: stage the launcher under the name it
+    # will be installed as, and substitute the install path into it.
+    edo cp "${FILES}"/launcher.sh "${TEMP}"/${PN}
+    edo sed -i -e "s:@@DESTDIR@@:${CLAUDE_DEST}:g" "${TEMP}"/${PN}
+}
+
 src_install() {
     local sized
 
@@ -201,11 +211,14 @@ src_install() {
     doins -r "${WORK}"/usr/lib/${PN}/resources
     insopts -m0644
 
-    # Upstream's own /usr/bin entry is a symlink to the binary rather than a
-    # wrapper script, so there is nothing to generate. The desktop file's
-    # Exec=claude-desktop depends on this name being on PATH.
-    dodir /usr/$(exhost --target)/bin
-    dosym ${CLAUDE_DEST}/${PN} /usr/$(exhost --target)/bin/${PN}
+    # The /usr/bin entry is a LAUNCHER, not upstream's symlink to the binary,
+    # because the application has to be started in a new session or it stops
+    # the whole desktop on a startx login. The reasoning is in files/launcher.sh
+    # at length, since it is not guessable from this line. The desktop file's
+    # Exec=claude-desktop depends on this name being on PATH, and all four of
+    # its Exec lines go through it.
+    exeinto /usr/$(exhost --target)/bin
+    doexe "${TEMP}"/${PN}
 
     # Upstream's desktop entry is installed as shipped. It is already free of
     # distribution-specific paths, names the icon claude-desktop, and carries
