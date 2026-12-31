@@ -33,7 +33,11 @@ DOWNLOADS+="
     https://github.com/DMTF/libspdm/archive/${LIBSPDM_COMMIT}.tar.gz -> libspdm-${LIBSPDM_COMMIT}.tar.gz
 "
 
-LICENCES="BSD-2"
+# edk2 itself is BSD-2-Clause-Patent, for which Exherbo has no exact name, so
+# BSD-2 stands for it. The rest are the vendored trees whose code ends up inside
+# the firmware image: openssl and mbedtls are Apache-2.0, brotli is MIT, and
+# libspdm and public-mipi-sys-t are BSD-3.
+LICENCES="BSD-2 Apache-2.0 MIT BSD-3"
 SLOT="0"
 PLATFORMS="~amd64"
 MYOPTIONS="
@@ -43,24 +47,25 @@ MYOPTIONS="
     scsi-mpt [[ description = [ Driver for the LSI Fusion MPT SCSI controller ] ]]
     scsi-pvscsi [[ description = [ Driver for the VMware paravirtual SCSI controller ] ]]
     sdcard [[ description = [ SD and eMMC controller drivers ] ]]
-    secure-boot [[ description = [ UEFI Secure Boot, which needs smm as well to protect the variable store ] ]]
+    secure-boot [[ description = [ UEFI Secure Boot. Without smm the variable store is plain flash the guest can rewrite, so the firmware would report Secure Boot while the key database stays editable from inside the guest ] ]]
     shell [[ description = [ Build the UEFI Shell into the firmware image ] ]]
     smm [[ description = [ Require System Management Mode, which is what makes the Secure Boot variable store tamper-resistant ] ]]
     standalone-mm [[ description = [ Run management mode as a standalone image rather than traditional SMM ] ]]
     tpm1 [[ description = [ TPM 1.2 support ] ]]
+    unsafe-varstore [[ description = [ Permit secure-boot without smm, taking the writable variable store described above. Upstream supports that build; it needs saying out loud here because from inside the guest it is indistinguishable from a Secure Boot setup that works ] ]]
     tpm2 [[ description = [ TPM 2.0 support ] ]]
 
     network [[ description = [ The UEFI network stack, without which none of the network-* options below are built ] ]]
     network? (
-        network-allow-http-connections [[ description = [ Permit plain HTTP as well as HTTPS, which weakens HTTP boot ] ]]
+        network-allow-http-connections [[ description = [ Permit UNAUTHENTICATED plain HTTP as well as HTTPS; with http boot enabled a boot image can then be fetched in cleartext from whatever answers DHCP. Upstream ships this on by default ] ]]
         network-http [[ description = [ HTTP and HTTPS protocol drivers ] ]]
         network-http-boot [[ description = [ Boot from an HTTP or HTTPS URL ] ]]
         network-ip4 [[ description = [ IPv4 stack ] ]]
         network-ip6 [[ description = [ IPv6 stack ] ]]
         network-iscsi [[ description = [ iSCSI initiator, for booting from an iSCSI target ] ]]
-        network-iscsi-md5 [[ description = [ Allow MD5 in iSCSI CHAP authentication, which is deprecated ] ]]
-        network-pxe-boot [[ description = [ Legacy PXE boot ] ]]
-        network-snp [[ description = [ Simple Network Protocol, the driver layer the rest of the stack sits on ] ]]
+        network-iscsi-md5 [[ description = [ Allow MD5 in iSCSI CHAP authentication; MD5 is broken, so a passive observer on the path can recover the CHAP secret. Upstream ships this on by default ] ]]
+        network-pxe-boot [[ description = [ Legacy PXE boot, an unauthenticated network path into the firmware trust domain. Upstream ships this on by default ] ]]
+        network-snp [[ description = [ Simple Network Protocol, the driver layer the rest of the stack sits on; the other network options are not constrained to require it, because upstream does not, but without it they have no NIC to talk to ] ]]
         network-tls [[ description = [ TLS, required for HTTPS boot ] ]]
         network-vlan [[ description = [ VLAN tagging ] ]]
     )
@@ -70,13 +75,42 @@ DEPENDENCIES="
     build:
         dev-lang/nasm
         dev-lang/python:*[>=3.0]
+        sys-apps/util-linux
         sys-power/iasl
 "
+
+# util-linux is there for libuuid. It is not in BaseTools' shared makefiles,
+# which is why it reads as absent: the -luuid is in the per-tool GNUmakefiles
+# for DevicePath, GenFv and GenFw. It builds without the declaration on any
+# host that has util-linux installed for other reasons, which is every host
+# this was tried on, so the hole stays open until someone builds in a clean
+# chroot.
 
 # The Manifest is written BY HAND in arbor's form, DIST lines only, because
 # cave digest on paludis 3.0.2 writes size-only entries with no checksum and
 # would silently remove the verification this package has.
 RESTRICT="strip test"
+
+# secure-boot without smm produces firmware that reports Secure Boot as enabled
+# while the guest can rewrite PK, KEK, db and dbx, because without SMM the
+# variable store is only flash. Upstream allows that build, so this is not a
+# refusal of the combination: it is a refusal to reach it by accident. The
+# This cannot be a requires annotation. The rule is a disjunction, secure-boot
+# needing smm OR the acknowledgement, and paludis rejects one: a requires of
+# [ || ( smm unsafe-varstore ) ] passes metadata generation and then fails
+# requirement verification with "Name '||' is not a valid unprefixed choice
+# name", before any phase runs. Tested here, not assumed; none of the 103
+# packages in the configured repositories that use requires contains a
+# disjunction. A plain requires = [ smm ] would work but forbids the
+# combination outright rather than gating it, which is not the intent.
+# pkg_pretend is therefore the whole mechanism, and it is the right phase
+# regardless: cave runs pretend at resolve time, so this fires before anything
+# is fetched or built rather than after an 80 MB download.
+pkg_pretend() {
+    if option secure-boot && ! option smm && ! option unsafe-varstore ; then
+        die "secure-boot without smm leaves the UEFI variable store writable by the guest, so Secure Boot would be reported but not enforced. Enable smm as well, or enable unsafe-varstore to take that trade deliberately."
+    fi
+}
 
 src_prepare() {
     default
@@ -107,17 +141,6 @@ src_prepare() {
     local libspdm_dir=SecurityPkg/DeviceSecurity/SpdmLib/libspdm
     edo rmdir ${libspdm_dir}
     edo ln -s "${WORKBASE}"/libspdm-${LIBSPDM_COMMIT} ${libspdm_dir}
-
-    # edk2's build invokes the toolchain by unprefixed name, which Exherbo's
-    # cross-prefixed toolchain does not provide, so a directory of symlinks
-    # under the plain names goes on PATH for the build only.
-    local dir="${WORKBASE}"/symlinked-build-tools
-    local tool
-    edo mkdir -p "${dir}"
-    for tool in ar cc g++ gcc gcc-ar ld objcopy; do
-        edo ln -s /usr/host/bin/$(exhost --tool-prefix)${tool} "${dir}"/${tool}
-    done
-    export PATH="${dir}:${PATH}"
 }
 
 # edk2's build takes -D NAME=TRUE or -D NAME=FALSE, NOT autotools syntax, so
@@ -146,9 +169,11 @@ ovmf_build_options() {
     #   NETWORK_ISCSI_DEFAULT_ENABLE  a default for the iSCSI driver's own
     #                      enablement, not a build feature
     #
-    # Because every macro is passed explicitly below, the dsc's own defaults
-    # never apply at build time and the options.conf.d file is the only thing
-    # that decides what is in the image.
+    # Every macro that applies is passed explicitly below, so for those the dsc's
+    # own defaults never reach the build. The network sub-macros are the one
+    # exception: they are passed only when network is enabled, and are unused
+    # otherwise. See the README for the option set that reproduces the defaults
+    # OvmfPkgX64.dsc sets for itself.
     ovmf_define secure-boot SECURE_BOOT_ENABLE
     ovmf_define smm SMM_REQUIRE
     ovmf_define tpm1 TPM1_ENABLE
@@ -178,7 +203,28 @@ ovmf_build_options() {
 }
 
 src_compile() {
-    emake BUILD_CC=${CC} BUILD_CXX=${CXX} BUILD_AR=${AR} -C BaseTools
+    # edk2's build invokes the toolchain by unprefixed name, which a
+    # cross-prefixed toolchain does not provide, so a directory of symlinks
+    # under the plain names goes on PATH for the build. This MUST happen here
+    # and not in src_prepare: paludis runs each phase in its own process, so a
+    # PATH exported there never reaches this one. Where the prefix is empty the
+    # unprefixed names already exist and the shim is not built at all.
+    local prefix=$(exhost --tool-prefix)
+    if [[ -n ${prefix} ]] ; then
+        local dir="${WORKBASE}"/symlinked-build-tools
+        local tool target
+        edo mkdir -p "${dir}"
+        for tool in ar cc g++ gcc gcc-ar ld objcopy ; do
+            target=/usr/$(exhost --target)/bin/${prefix}${tool}
+            # ln -s succeeds against a missing target, so a bad assumption here
+            # would surface much later as a confusing compile error.
+            [[ -x ${target} ]] || die "${target} is missing, so the toolchain shim cannot be built"
+            edo ln -s "${target}" "${dir}"/${tool}
+        done
+        export PATH="${dir}:${PATH}"
+    fi
+
+    emake BUILD_CC="${CC}" BUILD_CXX="${CXX}" BUILD_AR="${AR}" -C BaseTools
 
     # edksetup.sh sets WORKSPACE and puts BaseTools on PATH; it has to be
     # sourced rather than run, and it is not tolerant of set -u.
@@ -189,13 +235,21 @@ src_compile() {
     # Two builds, because the consumer probes two names. The dsc defaults
     # FD_SIZE_IN_KB to 4096, so the plain build IS the 4 MB image, and the
     # 2 MB one needs FD_SIZE_2MB passed explicitly. Both land in the same
-    # output directory, so the first result is stashed before the second
-    # build overwrites it.
+    # output directory, so the first result is stashed before the second runs.
     edo OvmfPkg/build.sh -a X64 -b RELEASE -n ${EXJOBS:-1} ${opts}
     edo mkdir -p "${WORKBASE}"/fd-4m
     edo cp Build/OvmfX64/RELEASE_GCC/FV/OVMF_CODE.fd "${WORKBASE}"/fd-4m/
     edo cp Build/OvmfX64/RELEASE_GCC/FV/OVMF_VARS.fd "${WORKBASE}"/fd-4m/
     edo cp Build/OvmfX64/RELEASE_GCC/FV/OVMF.fd "${WORKBASE}"/fd-4m/
+
+    # The flash size reaches module PCDs, not only the flash description, and
+    # edk2's AutoGen does not reliably invalidate every module when only a -D
+    # macro changes. Reusing the tree would let 4 MB layout values survive into
+    # the 2 MB image while its total size still came out right, which is exactly
+    # the defect the assertions below cannot see. Debian builds each flash size
+    # in its own tree for this reason; discarding the output directory is the
+    # same guarantee for one extra compile.
+    edo rm -rf Build/OvmfX64
 
     edo OvmfPkg/build.sh -a X64 -b RELEASE -n ${EXJOBS:-1} -D FD_SIZE_2MB ${opts}
 }
@@ -225,11 +279,32 @@ src_install() {
 
     emagicdocs
 
-    # The build can succeed and still produce an image of the wrong size, which
-    # would be found only by a guest failing to boot, so assert both.
-    local four_mb=$(( 4096 * 1024 )) two_mb=$(( 2048 * 1024 ))
-    [[ $(stat -c%s "${IMAGE}"/usr/share/OVMF/OVMF_4M.fd) -eq ${four_mb} ]] \
-        || die "OVMF_4M.fd is not 4 MB, so FD_SIZE defaulting has changed"
-    [[ $(stat -c%s "${IMAGE}"/usr/share/OVMF/OVMF.fd) -eq ${two_mb} ]] \
-        || die "OVMF.fd is not 2 MB, so FD_SIZE_2MB did not take effect"
+    # The build can succeed and still produce images of the wrong size, which
+    # would be found only by a guest failing to boot. Note WHICH files are
+    # checked: consumers do not load the combined image at all, they load
+    # OVMF_CODE*.fd and derive OVMF_VARS*.fd from that name, so asserting the
+    # combined size alone would leave both files that are actually used
+    # unguarded. Asserting the total AND the split catches a wrong FD_SIZE, a
+    # bad copy and a stale build tree, without hardcoding upstream's own
+    # division between code and variables, which is free to move.
+    local variant expected code vars combined
+    for variant in "" "_4M" ; do
+        if [[ -z ${variant} ]] ; then
+            expected=$(( 2048 * 1024 ))
+        else
+            expected=$(( 4096 * 1024 ))
+        fi
+
+        code=$(stat -c%s "${IMAGE}"/usr/share/OVMF/OVMF_CODE${variant}.fd) \
+            || die "OVMF_CODE${variant}.fd was not installed"
+        vars=$(stat -c%s "${IMAGE}"/usr/share/OVMF/OVMF_VARS${variant}.fd) \
+            || die "OVMF_VARS${variant}.fd was not installed"
+        combined=$(stat -c%s "${IMAGE}"/usr/share/OVMF/OVMF${variant}.fd) \
+            || die "OVMF${variant}.fd was not installed"
+
+        [[ ${combined} -eq ${expected} ]] \
+            || die "OVMF${variant}.fd is ${combined} bytes, expected ${expected}"
+        [[ $(( code + vars )) -eq ${combined} ]] \
+            || die "OVMF_CODE${variant}.fd and OVMF_VARS${variant}.fd sum to $(( code + vars )) bytes, but OVMF${variant}.fd is ${combined}"
+    done
 }
