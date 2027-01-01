@@ -113,9 +113,9 @@ XLIBRE_MODULE_ABI_TAG="xlibre-25"
 # 9999 is the sentinel version of the shim this repository carries, chosen so
 # that no real release can ever equal it. That shim installs nothing and
 # depends on this package, so the consumers of x11-server/xorg-server still
-# resolve, apart from the drivers this exlib blocks by name below. A bare blocker would catch the shim
-# too and leave gdm, sddm, awesome, i3, light-locker and the drivers
-# uninstallable.
+# resolve, apart from the drivers this exlib blocks by name below. A bare
+# blocker would catch the shim too and leave gdm, sddm, awesome, i3,
+# light-locker and the drivers uninstallable.
 #
 # The bounds are necessary. A real xorg-server and this package carry
 # DIFFERENT names, so paludis will plan both, and they then collide over the
@@ -160,10 +160,9 @@ XLIBRE_MODULE_ABI_TAG="xlibre-25"
 # numbers separate at XLibre 26 and the loader starts refusing these itself.
 # Re-measure both headers then. This list covers the window until it does.
 #
-# THREE EARLIER VERSIONS OF THIS PARAGRAPH WERE WRONG. Recorded so that none is
-# restored: that the drivers were built against the wrong server ABI; that they
-# were never found; and a fourth pass that RETRACTED the NVIDIA finding below.
-# That retraction was itself the error and the finding stands.
+# Earlier versions of this paragraph were wrong in both directions; the record
+# of what was claimed and retracted is in the README, in the Contents entry
+# for x11-server/xlibre-server.
 #
 # THE NVIDIA PATH, measured rather than inferred. is_nvidia_proprietary is set
 # by name at loadmod.c:815 and has exactly three readers: the warning block at
@@ -201,9 +200,9 @@ XLIBRE_MODULE_ABI_TAG="xlibre-25"
 # intel-hybrid-driver and intel-media-driver, which are VAAPI packages and not
 # loadable DDX drivers, and this side carries nvidia-drivers, which is not
 # blocked and not masked.
-#   ls /var/db/paludis/repositories/x11/packages/x11-drivers | grep '^xf86-'
+#   LC_ALL=C ls /var/db/paludis/repositories/x11/packages/x11-drivers | grep '^xf86-'
 # against
-#   ls packages/x11-drivers | grep -v '^nvidia-drivers$'
+#   LC_ALL=C ls packages/x11-drivers | grep -v '^nvidia-drivers$'
 # Unfiltered those return 21 and 36; filtered they return 18 and 35.
 # Last checked 1 Jan 2027: eighteen DDX drivers in ::x11, nine of them ported
 # here, the other nine blocked by name below.
@@ -219,7 +218,7 @@ DEPENDENCIES="
         xephyr? ( x11-libs/libXv[>=1.0.5] )
         xfbdev? ( x11-libs/libXv[>=1.0.5] [[ note = [ kdrive servers share the Xv path ] ]] )
     build+run:
-        !x11-server/xorg-server[<9999|>=9999.0.1] [[
+        !x11-server/xorg-server[<9999|>=9999.0] [[
             description = [ Both install the X server binary, its modules and xorg-server.pc ]
             resolution = uninstall-blocked-before
         ]]
@@ -435,26 +434,46 @@ xlibre-server_src_install() {
     # no wrapper to escalate through, which cannot start without it.
     if ! option suid-wrapper && ! option providers:elogind && ! option providers:systemd-logind ; then
         # u+s only, and g-s is deliberately NOT cleared, because the sweep
-        # below now compares MODES and would catch an upstream setgid bit
-        # rather than repair it silently.
-        #
-        # ROUND EIGHT CORRECTED THIS, and the first version of it was unsafe.
-        # The same reasoning was written here while the sweep still compared
-        # PATH SETS only, via -printf '%P\n'. An upstream setgid bit on a path
-        # the sweep already expects was invisible: the chmod added u+s on top
-        # and the swept string stayed byte-identical to the expectation, so a
-        # setgid-root-group X server would have passed. Demonstrated with a
-        # staged image at mode 6755. The relaxation rested on a control that
-        # could not see the case it named.
+        # below compares MODES and so catches an upstream setgid bit rather
+        # than repairing it silently. That only holds while the sweep is
+        # mode-aware: an earlier path-set-only version of it was blind to
+        # exactly this case.
         edo chmod u+s "${IMAGE}"/usr/$(exhost --target)/bin/Xorg
     fi
 
+    keepdir /etc/X11/
+
+    edo mv "${IMAGE}"/usr/$(exhost --target)/lib/xorg/modules/"${XLIBRE_MODULE_ABI_TAG}"/extensions/libglx.so{,.xorg}
+
+    insinto /var/lib/xkb
+    doins xkb/README.compiled
+
+    option doc && dodoc "${WORK}"/doc/*.html "${WORK}"/hw/xfree86/doc/*.html
+
+    # libglvnd provides the _importance file for eclectic opengl glvnd; the server
+    # contributes one file. Newer NVIDIA drivers load a libglxserver at runtime.
+    alternatives_for opengl glvnd '' \
+        /usr/$(exhost --target)/lib/xorg/modules/"${XLIBRE_MODULE_ABI_TAG}"/extensions/libglx.so \
+        /usr/$(exhost --target)/lib/xorg/modules/"${XLIBRE_MODULE_ABI_TAG}"/extensions/libglx.so.xorg
+
+    # THE SWEEP RUNS LAST, deliberately. Everything above can still add a
+    # path to the image, and keepdir creates a directory, so a sweep placed
+    # mid-phase would not cover the whole image the way this one is
+    # documented to.
     # ONE SWEEP RATHER THAN A TEST ON ONE PATH, because this package installs
     # Xephyr, Xnest, Xvfb and Xfbdev beside Xorg, and a path-specific check
     # says nothing about any of them and nothing about a file upstream moves.
     #
-    # Expected set-id files, by configuration. Four cases, not three: the
-    # wrapper wins whether or not a logind provider is also selected.
+    # Expected set-id and world-writable paths, by configuration, with the
+    # MODE asserted rather than the presence of a bit. Four cases, not three:
+    # the wrapper wins whether or not a logind provider is also selected.
+    #
+    # THE SWEEP IS SCOPED TO THIS PACKAGE, not a general rule. A setgid
+    # directory is a deliberate idiom elsewhere in the tree: arbor's
+    # game.exlib sets g+s on game score directories, and recurses under -R.
+    # It sets g+w there rather than o+w, so it is no counter-example to the
+    # world-writable half of this sweep. Both are regressions HERE, because
+    # nothing this package installs has any reason to carry either.
     #   suid-wrapper                  upstream's own libexec Xorg.wrap,
     #                                 set-user-id on purpose; bindir/Xorg is
     #                                 a plain script. From hw/xfree86/meson.build
@@ -472,8 +491,9 @@ xlibre-server_src_install() {
     #                                 difference from ::x11 and the case with
     #                                 no enforcement before this
     #
-    # An EXTRA or MOVED set-id file is a privilege regression and dies. A
-    # MISSING one is not, and must not die: it only means Xorg will not start
+    # An EXTRA or MOVED path, a CHANGED MODE on an expected one, or any
+    # world-writable file or directory is a privilege regression and dies. A
+    # MISSING set-id bit is not, and must not die: it only means Xorg will not start
     # for an unprivileged user, and dying at this point would leave the machine
     # with no X server at all, because the blocker has already uninstalled the
     # previous one. That case warns and the merge proceeds.
@@ -517,19 +537,4 @@ xlibre-server_src_install() {
         fi
         ewarn "the expected set-id bit is missing; Xorg will not start unprivileged"
     fi
-
-    keepdir /etc/X11/
-
-    edo mv "${IMAGE}"/usr/$(exhost --target)/lib/xorg/modules/"${XLIBRE_MODULE_ABI_TAG}"/extensions/libglx.so{,.xorg}
-
-    insinto /var/lib/xkb
-    doins xkb/README.compiled
-
-    option doc && dodoc "${WORK}"/doc/*.html "${WORK}"/hw/xfree86/doc/*.html
-
-    # libglvnd provides the _importance file for eclectic opengl glvnd; the server
-    # contributes one file. Newer NVIDIA drivers load a libglxserver at runtime.
-    alternatives_for opengl glvnd '' \
-        /usr/$(exhost --target)/lib/xorg/modules/"${XLIBRE_MODULE_ABI_TAG}"/extensions/libglx.so \
-        /usr/$(exhost --target)/lib/xorg/modules/"${XLIBRE_MODULE_ABI_TAG}"/extensions/libglx.so.xorg
 }

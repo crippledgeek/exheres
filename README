@@ -131,11 +131,14 @@ x11-server/xlibre-server-25.1.12
 	numbers separate at XLibre 26 and the loader begins refusing these by
 	itself. Re-measure both headers then.
 
-	Three earlier versions of this section were wrong, recorded so that
-	none is restored: that the drivers were built against the wrong server
-	ABI; that they were never found; and a fourth pass that RETRACTED the
-	NVIDIA finding below. That retraction was itself the error, and the
-	finding stands.
+	Four earlier versions of this section were wrong, recorded so that none
+	is restored. One, that the drivers were built against the wrong server
+	ABI. Two, that they were never found. Three, that the server refuses
+	them at the ABI version check, when the numbers are identical and it
+	accepts them. Four, a pass that RETRACTED the NVIDIA finding below;
+	that retraction was itself the error and the finding stands. This is
+	the only copy of this record; the exlib points here rather than
+	repeating it.
 
 	x11-drivers/nvidia-drivers is deliberately not blocked, and its
 	loading is NOT explained by the NVIDIA code path. Measured in the
@@ -240,21 +243,21 @@ x11-server/xorg-server-9999
 	x11-drivers/* mask; neither is a guarantee, since this repository ships
 	the same names and cannot block them.
 
-	It forwards ONE option to xlibre-server, xephyr. Round eight removed
-	the other. ::x11's xf86-video-intel spells its requirement [dri2(+)],
-	and (+) treats an option as enabled on a package that does not declare
-	it at all, so declaring dri2 here REMOVED that automatic satisfaction
-	instead of providing it. It is gone from MYOPTIONS and DEPENDENCIES.
+	It forwards ONE option to xlibre-server, xephyr. dri2 is deliberately
+	not declared: ::x11's xf86-video-intel spells its requirement
+	[dri2(+)], and (+) treats an option as enabled on a package that does
+	not declare it at all, so declaring it here would REMOVE that automatic
+	satisfaction rather than provide it.
 
 	Two option names appear on any spec against this package anywhere in
 	the tree: dri2, in x11-drivers/xf86-video-intel, and xephyr, in
 	x11-wm/awesome and x11-wm/i3. Every other spec constrains the version
-	alone. THE DEPENDENCY GROUP IS THE LOAD-BEARING PART AND WAS MISSING
-	FROM THIS SECTION UNTIL ROUND EIGHT: both xephyr specs sit in the
-	test: group, not in build, build+run or run, so they bite only under a
-	test-enabled resolve. xf86-video-intel's dri2 spec is a build dep and
-	is therefore the only option constraint that could fire in an ordinary
-	resolve, and it is precisely the one that satisfies itself through (+).
+	alone. THE DEPENDENCY GROUP IS THE LOAD-BEARING PART: both xephyr specs
+	sit in the test: group, not in build, build+run or run, so they bite
+	only under a test-enabled resolve. xf86-video-intel's dri2 spec is
+	build+run and is therefore the only option constraint that could fire
+	in an ordinary resolve; it is both the one that satisfies itself
+	through (+) and one this repository blocks by name.
 
 	The forwarding is one-way, [xephyr?], so an option enabled here
 	requires it on xlibre-server and an option left off constrains nothing.
@@ -270,7 +273,10 @@ x11-server/xorg-server-9999
 	blocking the real server, silently. A sentinel cannot collide with a
 	real release, wins selection against ::x11 outright the way this
 	repository's XLibre driver ports already do, and never needs bumping,
-	so the bounds cannot fall out of step with it. The floors it must clear
+	so the bounds cannot fall out of step with it. It does not stop
+	another repository shipping a sentinel of its own; the unqualified
+	mask plus the ::crippledgeek unmask is what covers that, not the
+	version. The floors it must clear
 	are met trivially: x11-apps/xkeyboard-config blocks below 21.1.18-r1,
 	which already subsumes the highest dependency floor in the tree,
 	x11-server/xwayland's 1.20.10-r1.
@@ -699,7 +705,7 @@ below. Adding a driver port means adding a line to
 metadata/repository_mask.conf in the same commit; a wildcard does not work
 there, and worse, adding one makes paludis ignore the whole file silently.
 
-⚠ THAT IS NOT THE SAME AS SAYING A MACHINE THAT SYNCS THIS REPOSITORY IS
+THAT IS NOT THE SAME AS SAYING A MACHINE THAT SYNCS THIS REPOSITORY IS
 UNTOUCHED. The point of this repository is that its packages carry the same
 names as the official ones at higher versions, so a syncing machine builds
 from here by design, and some packages here REMOVE capability rather than
@@ -734,30 +740,33 @@ option enabled on the shim, and because the forwarding is one-way the option
 must then also hold on xlibre-server, so if it is currently off there the X
 server is rebuilt.
 
-For x11-wm/awesome or x11-wm/i3, NEITHER LINE IS NEEDED FOR AN ORDINARY
-RESOLVE. Round eight corrected this section, which previously said both were
-required unconditionally and sent a reader off to rebuild a working X server
-for nothing. Both packages name x11-server/xorg-server[xephyr] in their
-test: dependency group, not in build, build+run or run, so the constraint
-bites only when tests are enabled. Verified with xephyr off on both the shim
-and xlibre-server: a resolve of x11-wm/i3 completes with no unmet option and
-no rebuild of the server, and neither options.conf.d file below exists on the
-maintainer's own machine.
+For x11-wm/awesome or x11-wm/i3, NEITHER OPTION IS NEEDED FOR AN ORDINARY
+RESOLVE. Both packages name x11-server/xorg-server[xephyr] in their test:
+dependency group, not in build, build+run or run, so the constraint bites
+only when tests are enabled. Verified with xephyr off on both the shim and
+xlibre-server: a resolve of x11-wm/i3 completes with no unmet option and no
+rebuild of the server.
 
-If you DO enable tests for either package, both lines are needed, because the
-forwarding constrains rather than enables: the shim's option makes the spec
-require xephyr on xlibre-server, and paludis will not turn it on for you. In
-/etc/paludis/options.conf.d/xorg-server.conf:
+If you DO enable tests for either package, BOTH options are needed, because
+the forwarding constrains rather than enables: the shim's option makes the
+spec require xephyr on xlibre-server, and paludis will not turn it on for
+you.
+
+ADD THESE TO YOUR EXISTING OPTION LINES. DO NOT CREATE A FILE CONTAINING ONLY
+THESE. /etc/paludis/options.conf.d is read as a set of files and each file
+stands alone, so a file holding only one of these lines sets only that option
+for that package; and if you write it over a filename you already use, you
+lose whatever that file held. On this machine xlibre-server.conf exists and
+carries 48 option tokens on one line; xorg-server.conf does not exist. Put
+each option beside the existing ones for that package, wherever your layout
+keeps them.
 
 	x11-server/xorg-server xephyr
-
-and in /etc/paludis/options.conf.d/xlibre-server.conf:
-
 	x11-server/xlibre-server xephyr
 
-The second line is what rebuilds the server and pulls in libxcb and the
-xcb-util set. With only the first, a test-enabled resolve fails on an unmet
-option requirement and nothing is rebuilt.
+The xlibre-server option is what rebuilds the server and pulls in libxcb and
+the xcb-util set. With only the shim's, a test-enabled resolve fails on an
+unmet option requirement and nothing is rebuilt.
 
 ::x11's DRIVERS MUST BE MASKED, and this is separate from the xorg-server pair
 above. The nine drivers ported here win against ::x11's only by version
@@ -829,6 +838,36 @@ two packages installing the same paths, needs every provider to register and
 list 48 hours before pushing, with no approval, so that route is open to
 anybody who wants to take it. The shim, the blocker and the mask pair all
 retire the day it lands.
+
+THE ALTERNATIVES ROUTE HAS A WORKING MODEL IN THE TREE, which is worth naming
+because it makes the work concrete rather than hypothetical.
+sys-apps/sydbox and sys-apps/sydbox-bin are two implementations of one tool.
+Each installs its binary under its own name, syd-3 and syd-3.bin, each calls
+alternatives_for on the same group with an importance, 100 and 75, and
+eclectic decides which one owns the canonical path. THEY DO NOT BLOCK EACH
+OTHER AT ALL; that is the point of the arrangement. What they both block is
+the LEGACY SLOT 0 of sydbox, across the range in which slot 0 did not
+register an alternative, and that spec is the one precedent in the whole tree
+for the ranged form this repository uses:
+
+	!sys-apps/sydbox:0[<1.2.1-r2|>=3] [[
+	    description = [ Alternatives conflict ]
+	    resolution = upgrade-blocked-before
+	]]
+
+Read the shape carefully before copying it, because it is not the shape this
+repository has today. sydbox's is a SLOT BOUNDARY WITHIN ONE NAME: a new slot
+fencing off the old slot it replaced. This repository's is two DIFFERENT
+NAMES fenced by a sentinel window. The ranged syntax is shared; the situation
+is not.
+
+Applied here the target state is that ::x11's xorg-server installs its server
+under a distinct name and registers it as a provider, this repository does
+the same, and the two coexist through eclectic with no blocker between them
+at all, the way sydbox and sydbox-bin do. The registering half on this side is
+one patch here. The renaming half is a patch to ::x11, and it is the reason
+this is not ours to do alone. Neither server registers an alternative for the
+binary today; both register only alternatives_for opengl glvnd.
 
 claude-desktop's options pull packages from repositories this one does not
 master, so each option needs its provider added. cowork needs

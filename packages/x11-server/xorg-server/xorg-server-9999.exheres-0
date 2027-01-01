@@ -11,22 +11,10 @@ LICENCES="X11"
 SLOT="0"
 PLATFORMS="~amd64"
 
-# THIS IS A LOCAL WORKAROUND, NOT THE RIGHT FIX.
-#
-# The right fix is a virtual. Exherbo's documented mechanism for one feature
-# with several providers is a contentless virtual package plus a providers
-# suboption group, and exheres-0 has no PROVIDE and no old-style virtuals, so
-# nothing else lets one package answer to another's name. A virtual would have
-# to live at a new name and ::x11's xorg-server would have to become a
-# provider of it, which is not ours to do. Virtuals need an announcement on
-# the development mailing list 48 hours before pushing and no approval, so
-# that route is open; see the README.
-#
-# Alternatives are the documented answer to two packages installing the same
-# paths, and they do not help here either, because every provider has to
-# register and ::x11's xorg-server does not.
-#
-# Until one of those happens, this package satisfies the specs by name.
+# THIS IS A LOCAL WORKAROUND, NOT THE RIGHT FIX. The right fix is a virtual or
+# an alternatives group, both of which need ::x11 to take part; the full
+# account and the route to either is in the README. Until one of them happens,
+# this package satisfies the specs by name.
 
 # THE VERSION IS A SENTINEL, deliberately not tracking anything.
 #
@@ -36,41 +24,30 @@ PLATFORMS="~amd64"
 # xlibre-server.exlib would become exactly 26.1.0 and stop blocking the real
 # server, silently.
 #
-# 9999 will not collide with an X.Org release. It is a conventional live
-# sentinel in Gentoo-derived repositories, so a third repository could ship an
-# xorg-server-9999 that this package would be version-equal to and therefore
-# not blocked; the unqualified user mask plus the ::crippledgeek unmask is what
-# covers that, not the version.
+# 9999 IS A FOREIGN CONVENTION HERE AND THAT IS DELIBERATE. Nothing in the
+# synced tree uses a 9999 sentinel; Exherbo versions a package that tracks
+# nothing as scm. Measured 2 Jan 2027, 550 distinct names:
+#   find /var/db/paludis/repositories -name '*-scm.exheres-0' \
+#     | grep -v /installed/ | sed 's#.*/##;s#-scm.exheres-0##' | sort -u | wc -l
+# A grep for 9999 does return dev-perl/File-Slurp-9999.32, which is CPAN's own
+# real version rather than a sentinel, so do not re-derive it as one.
 #
-# It never needs a VERSION bump, so
-# the bounds in xlibre-server.exlib cannot fall out of step with it. It may
-# still take a revision, which is why those bounds are [<9999|>=9999.0.1]
-# rather than [>9999]: a bare upper bound would catch 9999-r1 and, under
+# scm cannot work for this one: it sorts above every numeric version, so the
+# blocker's upper bound would match nothing and
+# a future ::x11 scm xorg-server would be version-equal to this package and
+# therefore unblocked. A numeric sentinel keeps the bound meaningful. The cost
+# is that a third repository could ship its own 9999; the unqualified user
+# mask plus the ::crippledgeek unmask covers that, not the version.
+#
+# The bounds are [<9999|>=9999.0] rather than [>9999] because this may take a
+# revision, and a bare upper bound would catch 9999-r1 and, under
 # resolution = uninstall-blocked-before, remove the installed shim and every
-# consumer's provider in one resolve.
-#
-# THE UPPER BOUND IS 9999.0.1, AND ROUND EIGHT NARROWED IT FROM 10000. The
-# bound before that was [>9999-r999], which had a cliff at r1000. Replacing it
-# with 10000 removed the cliff and opened something wider: [<9999|>=10000]
-# exempts the whole half-open interval from 9999 up to 10000, so a third
-# repository's 9999.1, 9999.2 or 9999.99 and all their revisions escaped the
-# blocker, where [>9999-r999] had caught them. 9999.0.1 is the narrowest
-# ceiling that still has no revision cliff: a revision sorts above a bare
-# version but below a longer version part, measured on a real package
-# (xf86-video-amdgpu-25.0.0-r2 matches [>25.0.0] and not [>25.0.0.1]), so
-# every 9999-rN sorts below 9999.0.1 while 9999.1 does not.
-#
-# Verified by spec match rather than inferred: with this bound
-# cave print-ids -m 'x11-server/xorg-server[<9999|>=9999.0.1]' returns only
-# 26.1.0::x11, and its complement returns only the two 9999 ids.
-#
-# Not scm, which is Exherbo's usual way of versioning something that tracks
-# nothing. scm sorts above every numeric version, so >scm matches nothing and
-# the blocker could not exclude a future ::x11 scm xorg-server at all, and such
-# an scm would be version-equal to this package and therefore unblocked. A
-# numeric sentinel keeps the upper bound meaningful: >=9999.0.1 still catches
-# an ::x11 scm, since scm sorts above every numeric version, and the mask pair
-# stops it being selected.
+# consumer's provider in one resolve. A revision sorts below an appended .0,
+# measured on a real package: xf86-video-amdgpu-25.0.0-r2 matches neither
+# [>25.0.0.1] nor [>25.0.0.0]. So the exempt window is exactly [9999, 9999.0),
+# which is 9999 and its revisions and nothing else. Verified by spec match:
+# the blocked side returns only 26.1.0::x11, the exempt side only the two
+# 9999 ids, and >=9999.0 still catches an ::x11 scm.
 #
 # The floors this has to clear are satisfied trivially:
 # x11-apps/xkeyboard-config blocks [<21.1.18-r1], which already subsumes the
@@ -80,11 +57,6 @@ PLATFORMS="~amd64"
 # fails every CEILING. No consumer constrains an upper bound today. If one
 # ever appears, say [<27] after an ABI break, this package silently stops
 # satisfying it, and the survey below is the check that would find it.
-#
-# Because it outranks every real xorg-server everywhere, not only here, this
-# package is masked by metadata/repository_mask.conf under the token xlibre.
-# A machine that syncs this repository for something unrelated must not have
-# its X server replaced by a package that installs nothing.
 
 # Survey of every spec naming this package in the synced tree, 1 Jan 2027.
 # Re-run after a sync with:
@@ -98,10 +70,10 @@ PLATFORMS="~amd64"
 # x11-apps/xkeyboard-config blocks it. Only two option names appear anywhere:
 # dri2, in x11-drivers/xf86-video-intel, and xephyr, in x11-wm/awesome and
 # x11-wm/i3. Every other spec constrains the version alone.
-# RECORD THE DEPENDENCY GROUP, NOT JUST THE NAME: the dri2 spec is a build
-# dep, and BOTH xephyr specs are test: deps. The group decides whether a
-# constraint can fire in an ordinary resolve, and a survey that lists only
-# the option names reads as though all three can.
+# RECORD THE DEPENDENCY GROUP, NOT JUST THE NAME: the dri2 spec is build+run
+# and BOTH xephyr specs are test:. The group decides whether a constraint can
+# fire in an ordinary resolve, and a survey listing only option names reads as
+# though all three can.
 #
 # ONLY xephyr IS DECLARED, AND LEAVING dri2 OUT IS DELIBERATE.
 # ::x11's xf86-video-intel spells its requirement [dri2(+)], and (+) means
@@ -109,12 +81,13 @@ PLATFORMS="~amd64"
 # Declaring dri2 here therefore REMOVES that fallback and converts a spec that
 # is satisfied automatically into one that fails unless the option is switched
 # on. awesome and i3 spell xephyr with no (+), so that one must be declared or
-# their specs cannot be met WHEN THEY ARE REACHED AT ALL, which is the part
-# round eight added: both of those specs sit in the test: group rather than in
-# build, build+run or run, so they are only reached under a test-enabled
-# resolve. An ordinary resolve of either window manager completes with this
-# option off and rebuilds nothing. The option is kept so a test build stays
-# satisfiable, not because anything needs it to install.
+# their specs cannot be met when they are reached at all, which is only under a
+# test-enabled resolve. An ordinary resolve of either window manager completes
+# with this option off and rebuilds nothing. The option is kept so a test build
+# stays satisfiable, not because anything needs it to install. Note that the
+# one constraint which CAN fire ordinarily, xf86-video-intel's build+run dri2,
+# comes from a package that xlibre-server.exlib blocks by name. There are no
+# blockers in this file.
 MYOPTIONS="
     xephyr [[ description = [ Require xephyr on x11-server/xlibre-server ] ]]
 "
@@ -135,9 +108,32 @@ MYOPTIONS="
 #
 # There are deliberately no DOWNLOADS and no phase functions. That is what
 # makes the package install nothing, structurally rather than by assertion:
-# there is no instruction here that could put a file in the image. Adding a
-# phase, in particular one that references WORK, would end that property and
-# would also meet a WORK directory that is never created.
+# there is no instruction here that could put a file in the image.
+#
+# src_install CANNOT BE ADDED TO THIS PACKAGE AT ALL, which is stronger than
+# a preference. Verified in the installed paludis rather than read off the
+# spec: src_prepare.bash, src_compile.bash and src_install.bash each open with
+# an UNCONDITIONAL cd "${WORK}" || die. src_configure, src_test and
+# src_test_expensive carry the same line but guard it with [[ -d "${WORK}" ]]
+# and fall back to WORKBASE, so those three survive; these three do not.
+# builtin_init.bash creates WORKBASE but only EXPORTS WORK, never creating it,
+# and no_s_workdir_fallback is true, so with no DOWNLOADS and nothing that
+# unpacks WORK does not exist here.
+#
+# What keeps the package legal today is the skip gate: exheres-0.conf gives
+# ebuild_install skipifno=*sources,unpack,prepare,...,install, so with no
+# sources and no phase defined the install phase is skipped entirely.
+# DEFINING src_install IS EXACTLY WHAT UN-SKIPS IT and walks it into the cd
+# that dies, whatever the phase contained.
+#
+# That settles arbor's shim idiom rather than trading against it.
+# sys-libs/libquadmath prints two einfo lines for the same situation, in
+# src_install, so at build time, and it can do that because it genuinely
+# unpacks and builds on the architectures it is not empty on. Here the phase
+# is unavailable, not merely unwanted. Nothing is lost by it: DESCRIPTION and
+# the repository mask's own description both state that this package installs
+# nothing, the mask description also says it is masked, and since it IS
+# masked the only person who reaches it has read one of them.
 DEPENDENCIES="
     build+run:
         x11-server/xlibre-server:0[>=25.1.12][xephyr?]
