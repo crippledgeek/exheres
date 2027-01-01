@@ -44,17 +44,20 @@ PLATFORMS="~amd64"
 #
 # It never needs a VERSION bump, so
 # the bounds in xlibre-server.exlib cannot fall out of step with it. It may
-# still take a revision, which is why those bounds are [<9999|>9999-r999]
+# still take a revision, which is why those bounds are [<9999|>=10000]
 # rather than [>9999]: a bare upper bound would catch 9999-r1 and, under
 # resolution = uninstall-blocked-before, remove the installed shim and every
-# consumer's provider in one resolve.
+# consumer's provider in one resolve. The upper bound is 10000 rather than
+# 9999-r999 because EVERY revision of 9999 sorts below 10000, so the exempt
+# range has no ceiling and no revision can ever grow past it.
 #
 # Not scm, which is Exherbo's usual way of versioning something that tracks
 # nothing. scm sorts above every numeric version, so >scm matches nothing and
 # the blocker could not exclude a future ::x11 scm xorg-server at all, and such
 # an scm would be version-equal to this package and therefore unblocked. A
-# numeric sentinel keeps the upper bound meaningful: >9999-r999 does catch an
-# ::x11 scm, and the mask pair stops it being selected.
+# numeric sentinel keeps the upper bound meaningful: >=10000 still catches an
+# ::x11 scm, since scm sorts above every numeric version, and the mask pair
+# stops it being selected.
 #
 # The floors this has to clear are satisfied trivially:
 # x11-apps/xkeyboard-config blocks [<21.1.18-r1], which already subsumes the
@@ -82,8 +85,15 @@ PLATFORMS="~amd64"
 # x11-apps/xkeyboard-config blocks it. Only two option names appear anywhere:
 # dri2, in x11-drivers/xf86-video-intel, and xephyr, in x11-wm/awesome and
 # x11-wm/i3. Every other spec constrains the version alone.
+#
+# ONLY xephyr IS DECLARED, AND LEAVING dri2 OUT IS DELIBERATE.
+# ::x11's xf86-video-intel spells its requirement [dri2(+)], and (+) means
+# treat the option as ENABLED on a package that does not declare it at all.
+# Declaring dri2 here therefore REMOVES that fallback and converts a spec that
+# is satisfied automatically into one that fails unless the option is switched
+# on. awesome and i3 spell xephyr with no (+), so that one must be declared or
+# their specs cannot be met.
 MYOPTIONS="
-    dri2   [[ description = [ Require dri2 on x11-server/xlibre-server ] note = [ Unreachable while xlibre-server blocks xf86-video-intel, its only consumer ] ]]
     xephyr [[ description = [ Require xephyr on x11-server/xlibre-server ] ]]
 "
 
@@ -108,5 +118,5 @@ MYOPTIONS="
 # would also meet a WORK directory that is never created.
 DEPENDENCIES="
     build+run:
-        x11-server/xlibre-server:0[>=25.1.12][dri2?][xephyr?]
+        x11-server/xlibre-server:0[>=25.1.12][xephyr?]
 "

@@ -37,7 +37,9 @@
 # ::x11's driver packages declare a dependency on x11-server/xorg-server. That
 # server cannot be installed alongside x11-server/xlibre-server, because both
 # install the X server binary, its modules and xorg-server.pc, and neither
-# registers alternatives for them.
+# registers alternatives for the server binary itself. (xlibre-server does
+# register an alternative, for libglx.so under the opengl provider, but not for
+# the server or its modules.)
 #
 # Until this repository carried a shim, that declared dependency made every
 # driver in ::x11 unresolvable on an XLibre machine. x11-server/xorg-server-9999
@@ -46,7 +48,8 @@
 # They are NOT thereby usable, and the distinction matters. XLibre 25.1.12
 # advertises the same module ABI numbers as X.Org 26.1.0 while upstream states
 # the driver ABI itself has diverged, so the loader ACCEPTS an X.org driver
-# rather than refusing it. The ten ::x11 names with no port here are therefore
+# rather than refusing it. The nine ::x11 names with no port here, plus
+# virtualization-guest/xf86-video-qxl, are therefore
 # blocked by name in xlibre-server.exlib, which carries the measured numbers.
 # Blocking an input driver with no port in place is how a machine ends up with
 # the server enumerating keyboards and mice through udev and then discarding

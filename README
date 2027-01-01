@@ -131,20 +131,33 @@ x11-server/xlibre-server-25.1.12
 	numbers separate at XLibre 26 and the loader begins refusing these by
 	itself. Re-measure both headers then.
 
-	Four earlier versions of this section were wrong, recorded so that none
-	of them is restored: that the drivers were built against the wrong
-	server ABI; that they were never found; that upstream exempts NVIDIA by
-	name and that is why it loads; and that upstream claims an exemption
-	its code does not implement. The last was asserted from a grep over a
-	single extracted file and is retracted in full.
+	Three earlier versions of this section were wrong, recorded so that
+	none is restored: that the drivers were built against the wrong server
+	ABI; that they were never found; and a fourth pass that RETRACTED the
+	NVIDIA finding below. That retraction was itself the error, and the
+	finding stands.
 
-	x11-drivers/nvidia-drivers is deliberately not blocked, and its loading
-	is accounted for. LoaderIgnoreAbi is assigned in
-	hw/xfree86/loader/loader.c, LoaderShouldIgnoreABI returns
-	is_nvidia_proprietary || LoaderIgnoreAbi, ABI_NVIDIA_VERSION is padded
-	at 25.2 for drivers built against the older X.Org ABI, and upstream
-	documents both the IgnoreABI server flag and, from 25.0.0.16,
-	autodetection of the proprietary driver handled internally.
+	x11-drivers/nvidia-drivers is deliberately not blocked, and its
+	loading is NOT explained by the NVIDIA code path. Measured in the
+	25.1.12 tree. is_nvidia_proprietary is set by name at
+	hw/xfree86/loader/loadmod.c:815 and has exactly three readers: the
+	warning block at loadmod.c:832; LoaderShouldIgnoreABI at loader.c:172,
+	which is exported _X_DEPRECATED for the driver itself to call and has
+	no in-tree caller; and one inside CONFIG_LEGACY_NVIDIA_PADDING, which
+	is dead here because this package disables that option by default.
+
+	CheckVersion gates on LoaderIgnoreAbi alone, and LoaderIgnoreAbi is
+	set only by LoaderSetIgnoreAbi, whose callers are the IgnoreABI server
+	flag and -ignoreABI. The name detection therefore never reaches the
+	load decision, while the server still logs that it is implicitly
+	ignoring the ABI mismatch for the NVIDIA driver. The log overstates
+	what the code does. ABI_NVIDIA_VERSION is a fixed constant and not a
+	padding; the padding is the videodrv version moving 28.0 to 28.1 under
+	that same disabled option.
+
+	So the likely reason nvidia_drv.so loads here is the ordinary one,
+	that it declares videodrv 28.0 and matches, exactly like the ten
+	blocked ::x11 drivers.
 
 	Blocked are the nine ::x11 drivers with no XLibre port here,
 	x11-drivers/xf86-input-evdev, xf86-input-synaptics, xf86-input-wacom,
@@ -162,10 +175,11 @@ x11-server/xlibre-server-25.1.12
 	::x11's xf86-video-amdgpu is already 25.0.0-r2, and scm sorts above
 	every numeric version, so no numeric bound catches either case.
 
-	The blockers carry no resolution, unlike the xorg-server one, so a
-	machine that already has one of the ten merged gets an unresolvable
-	graph rather than a removal. Uninstall them by hand first; see
-	Requirements.
+	The blockers carry no resolution annotation, unlike the xorg-server
+	one, so paludis is never told to remove anything for them. Whether a
+	machine with one of the ten already merged then gets a refused resolve
+	or something else is NOT established; see Requirements. Uninstall them
+	by hand first either way.
 
 	::x11's xorg-server is installed setuid root unconditionally. This
 	is not. The bit is set only when neither a logind provider nor
@@ -257,11 +271,10 @@ x11-server/xorg-server-9999
 	contents returns nothing, and /usr/$(exhost --target)/bin/Xorg stays
 	owned by x11-server/xlibre-server.
 
-	Installing this does not make the xf86-* drivers in ::x11 usable. They
-	build correctly and the server finds them, because the loader falls
-	back to the unversioned module directory, but it then refuses them at
-	the ABI version check. The shim satisfies a dependency spec, not an
-	ABI.
+	Installing this does not make the xf86-* drivers in ::x11 usable. The
+	shim satisfies a dependency spec, not an ABI. What the loader actually
+	does with such a driver is in the blocker section above: it accepts
+	it, because the version numbers match.
 
 
 net-im/discord-bin-1.0.177
@@ -691,7 +704,8 @@ The third unmask this needs, in
 
 	x11-server/xlibre-server::crippledgeek
 
-The two halves carry different weight, and conflating them is a mistake. The
+The xorg-server mask and unmask pair above carry different weight, and
+conflating them is a mistake. The
 MASK half is defence in depth for selection: the sentinel already outranks
 ::x11's 26.1.0, so the mask only decides the case where ::x11 ships an scm
 xorg-server, which would outrank any numeric sentinel. The UNMASK half is not
@@ -757,16 +771,39 @@ tie-breaker at equal version only, and a ::repository qualifier is refused
 inside a package's DEPENDENCIES. So protecting the ported drivers against
 ::x11 on this machine is a user-configuration job and nothing else.
 
-It also masks x11-drivers/nvidia-drivers from ::hardware as a side effect,
-which is the only thing currently stopping a bare resolve proposing 620.85.02
-and dropping Pascal support. That protection is accidental and belongs in its
-own file: write the nvidia mask before ever removing this one.
+It also masks x11-drivers/nvidia-drivers from ::hardware as a side effect.
+That side effect is now redundant and must not be relied on:
+package_mask.conf.d/30-nvidia-drivers-620.conf masks
+>=x11-drivers/nvidia-drivers-600 on its own, which is the real protection
+against a bare resolve proposing 620.85.02 and dropping Pascal support. Keep
+the dedicated file; do not keep this one for a job it is not doing.
 
 Before installing xlibre-server, uninstall any real x11-server/xorg-server and
 any of the ten blocked drivers that are already merged. The xorg-server
 blocker removes the real server itself, but it does so BEFORE the replacement
 is built, so a failed build leaves the machine with no X server; recover from
-a console. The driver blockers have no such resolution and simply refuse.
+a console. The driver blockers carry NO resolution annotation, so paludis is
+never instructed to remove anything for them. What it does instead has not
+been established here: /usr/share/paludis/eapis/exheres-0.conf names the four
+permitted values, manual, uninstall-blocked-before, uninstall-blocked-after
+and upgrade-blocked-before, but not the default when the annotation is absent.
+Treat the outcome as unverified and check it on a scratch machine before
+relying on it, because the difference is between a refused resolve and ten
+silent driver removals.
+
+THE NINE PORTED NAMES NEED A SEPARATE CHECK, and nothing blocks them. For the
+nine driver names this repository also ships, an ::x11 copy that is ALREADY
+INSTALLED at a version above the port survives everything here: there is no
+blocker by design, since this repository ships the same name, and a mask never
+disturbs an installed package. It is then loaded by the XLibre server with no
+warning anywhere. Before migrating, list the installed drivers and check which
+repository each came from:
+
+	cave print-ids -m 'x11-drivers/*::installed'
+
+then for any of the nine, run cave show on it and read the From repositories
+line. Anything showing x11 must be reinstalled from here explicitly before the
+server is switched.
 
 THE REAL FIX IS NOT IN THIS REPOSITORY. Exherbo's documented mechanism for
 one feature with several providers is a virtual, a contentless package with a

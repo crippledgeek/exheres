@@ -160,16 +160,25 @@ XLIBRE_MODULE_ABI_TAG="xlibre-25"
 # numbers separate at XLibre 26 and the loader starts refusing these itself.
 # Re-measure both headers then. This list covers the window until it does.
 #
-# FOUR EARLIER VERSIONS OF THIS PARAGRAPH WERE WRONG. Recorded so that none of
-# them is restored: that the drivers were built against the wrong server ABI;
-# that they were never found; that upstream exempts NVIDIA by name and that is
-# why it loads; and that upstream claims an exemption its code does not
-# implement. The last was asserted from a grep over a single extracted file
-# and is retracted in full. The NVIDIA handling is real: LoaderIgnoreAbi is
-# assigned in hw/xfree86/loader/loader.c, LoaderShouldIgnoreABI returns
-# is_nvidia_proprietary || LoaderIgnoreAbi, and upstream documents both the
-# IgnoreABI server flag and, from 25.0.0.16, internal autodetection of the
-# proprietary driver. x11-drivers/nvidia-drivers is deliberately not blocked.
+# THREE EARLIER VERSIONS OF THIS PARAGRAPH WERE WRONG. Recorded so that none is
+# restored: that the drivers were built against the wrong server ABI; that they
+# were never found; and a fourth pass that RETRACTED the NVIDIA finding below.
+# That retraction was itself the error and the finding stands.
+#
+# THE NVIDIA PATH, measured rather than inferred. is_nvidia_proprietary is set
+# by name at loadmod.c:815 and has exactly three readers: the warning block at
+# loadmod.c:832; LoaderShouldIgnoreABI at loader.c:172, exported _X_DEPRECATED
+# for the driver itself to call, with NO in-tree caller; and one inside
+# CONFIG_LEGACY_NVIDIA_PADDING, dead here because this package disables that
+# option by default. CheckVersion gates on LoaderIgnoreAbi ALONE, and that is
+# set only by LoaderSetIgnoreAbi, whose callers are the IgnoreABI server flag
+# and -ignoreABI. So the name detection never reaches the load decision, while
+# the server still logs that it is implicitly ignoring the ABI mismatch for the
+# NVIDIA driver: the log overstates the code. ABI_NVIDIA_VERSION is a fixed
+# constant, not a padding; the padding is videodrv moving 28.0 to 28.1 under
+# that same disabled option. x11-drivers/nvidia-drivers is deliberately not
+# blocked, and its loading here is most likely the ordinary case, a module
+# declaring videodrv 28.0 against a server advertising 28.0.
 #
 # Listed are the drivers with no XLibre port in this repository, plus
 # virtualization-guest/xf86-video-qxl, which is the same kind of loadable
@@ -187,11 +196,17 @@ XLIBRE_MODULE_ABI_TAG="xlibre-25"
 # port must also exceed 25.0.0-r2, or deleting the blocker hands selection
 # straight back to ::x11.
 #
-# Re-check the list against the tree after a sync with:
-#   ls /var/db/paludis/repositories/x11/packages/x11-drivers
+# Re-check the list against the tree after a sync. BOTH SIDES NEED A FILTER or
+# the counts do not mean what they say: ::x11 also carries intel-driver,
+# intel-hybrid-driver and intel-media-driver, which are VAAPI packages and not
+# loadable DDX drivers, and this side carries nvidia-drivers, which is not
+# blocked and not masked.
+#   ls /var/db/paludis/repositories/x11/packages/x11-drivers | grep '^xf86-'
 # against
-#   ls packages/x11-drivers
-# Last checked 1 Jan 2027: eighteen in ::x11, nine of them ported here.
+#   ls packages/x11-drivers | grep -v '^nvidia-drivers$'
+# Unfiltered those return 21 and 36; filtered they return 18 and 35.
+# Last checked 1 Jan 2027: eighteen DDX drivers in ::x11, nine of them ported
+# here, the other nine blocked by name below.
 DEPENDENCIES="
     build:
         x11-proto/xorgproto[>=2026.1]
@@ -204,7 +219,7 @@ DEPENDENCIES="
         xephyr? ( x11-libs/libXv[>=1.0.5] )
         xfbdev? ( x11-libs/libXv[>=1.0.5] [[ note = [ kdrive servers share the Xv path ] ]] )
     build+run:
-        !x11-server/xorg-server[<9999|>9999-r999] [[
+        !x11-server/xorg-server[<9999|>=10000] [[
             description = [ Both install the X server binary, its modules and xorg-server.pc ]
             resolution = uninstall-blocked-before
         ]]
@@ -419,7 +434,11 @@ xlibre-server_src_install() {
     # So the bit is set only for a server with neither: no logind to ask and
     # no wrapper to escalate through, which cannot start without it.
     if ! option suid-wrapper && ! option providers:elogind && ! option providers:systemd-logind ; then
-        edo chmod u+s,g-s "${IMAGE}"/usr/$(exhost --target)/bin/Xorg
+        # u+s only. g-s is deliberately NOT cleared here: the sweep below
+        # exists to REPORT an unexpected set-id bit, and clearing a setgid bit
+        # upstream may have added would repair silently the one thing the
+        # assertion is for.
+        edo chmod u+s "${IMAGE}"/usr/$(exhost --target)/bin/Xorg
     fi
 
     # ONE SWEEP RATHER THAN A TEST ON ONE PATH, because this package installs
