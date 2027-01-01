@@ -354,6 +354,118 @@ app-virtualization/edk2-ovmf-202611
 	PCDs and edk2's AutoGen does not reliably invalidate every module when
 	only a -D macro changes, so a reused tree could leave 4 MB layout values
 	inside an image whose total size still came out right.
+dev-util/claude-desktop-20.10192.1
+
+	Anthropic's desktop application for Claude, repackaged from the
+	official Linux .deb. Upstream publishes no sources, so this is a
+	prebuilt Electron tree in the same shape as net-www/google-chrome-bin:
+	unpack the .deb, unpack data.tar.xz, install the tree under /opt.
+
+	The cost is 672 MB installed. Chromium and everything else bundled in
+	that tree is tracked by no other package on the system, so a fix for
+	any of it reaches the machine only when this package is bumped.
+
+	Two things upstream's .deb does that this does not. Its postinst
+	registers an apt repository, a signing key and an unattended-upgrades
+	snippet, so that a direct download becomes apt-managed. Extraction
+	never runs postinst and none of those files are in the archive, so
+	nothing here touches another package manager. The same postinst also
+	writes an unconfined AppArmor profile, registers a GNOME Shell search
+	provider and claims three MIME types. The first two are not reproduced
+	here, because extraction never runs postinst. The MIME types are, by a
+	different route.
+	Upstream's desktop entry carries them on its MimeType line, this package
+	installs that file as shipped, and freedesktop-desktop_pkg_postinst runs
+	update-desktop-database over it. One of the three is x-scheme-handler/claude,
+	so this package is offered as a handler for claude:// URLs. Being
+	offered is not the same as being chosen, which mimeapps.list and any
+	competing registration decide. That is
+	kept rather than stripped: the entry's own three actions are claude://
+	links, and ::desktop ships chromium, firefox and thunderbird registering
+	scheme handlers the same way. ::virtualization's wine shows the other
+	route if it is ever wanted, deleting the line in src_prepare.
+
+	chrome-sandbox ships setuid root in the archive, and Gentoo's ebuild
+	sets 4711 on it. This package installs it 0755 through doexe, as
+	net-im/discord-bin and net-www/google-chrome-bin both do, because
+	Exherbo uses the kernel user-namespace sandbox and Chromium aborts
+	rather than running unsandboxed where that is unavailable.
+	src_install asserts the mode afterwards: it is the one mode here that
+	can be wrong without the build failing, and the failure would be a
+	setuid-root Chromium.
+
+	What is an option and what is not was decided by readelf rather than
+	by upstream's control file, and it moves in both directions. libasound
+	and libcups are in the binary's NEEDED set, so audio and printing are
+	unconditional even though Debian only recommends them. libnotify,
+	libsecret, libXtst and PipeWire are absent from it, although Debian
+	lists all four under Depends, so those are options. Every boolean option
+	defaults off, because a third-party repository cannot set an option
+	default, so turn them on in options.conf. No count is given here on
+	purpose: it goes stale on the next option added, as it already did once.
+
+	At the defaults it resolves to one package and 189 MiB. Options cost
+	more than their own size: the portal brings GStreamer, gst-plugins-base,
+	eclectic-gstreamer, orc, fuse, json-glib and bubblewrap with it,
+	appindicator brings graphviz and vala as build dependencies, and cowork
+	brings qemu and the OVMF firmware.
+
+	Cowork sits behind the cowork option, which pulls in
+	app-virtualization/qemu and app-virtualization/edk2-ovmf. The option
+	installs nothing and changes no file: this is a prebuilt tree and the
+	paths are compiled into app.asar, so all the option does is declare what
+	has to be present.
+
+	What the application probes, read out of app.asar rather than guessed, is
+	/usr/bin/qemu-system-x86_64 as a single hardcoded path rather than a PATH
+	search; then /usr/share/OVMF/OVMF_CODE_4M.fd with OVMF_CODE.fd as a
+	fallback; then virtiofsd at /usr/libexec or /usr/bin, falling back to the
+	copy bundled in the tree, which is why virtiofsd is not a dependency. The
+	variable store is not probed at all: it is derived by replacing CODE with
+	VARS in whichever firmware path matched, which is why edk2-ovmf installs
+	a matching OVMF_VARS beside each OVMF_CODE.
+
+	The fourth requirement cannot be a dependency: the host kernel needs
+	CONFIG_VHOST_VSOCK, and both /dev/vhost-vsock and /dev/kvm have to be
+	reachable by the user rather than merely present. Those are host-wide
+	grants: the kvm group is given to the login, not to this application.
+	The two are not reached the same way. /dev/kvm has the kvm group
+	convention; /dev/vhost-vsock has none and is root-only by default, so it
+	wants a udev rule granting a named group. Widening that node's mode
+	instead hands an in-kernel driver to every account on the machine.
+
+	Cowork is amd64 only here. The dependency is scoped with platform:amd64?
+	and pkg_pretend refuses the option anywhere else, because no OVMF is
+	packaged for arm64 in any repository reachable from this one and the
+	application probes qemu-system-aarch64 on that platform in any case. The
+	qemu dependency pins [amd64], which is the option that builds the
+	x86_64-softmmu target, which is qemu.exlib line 382, since the probe is one
+	hardcoded binary path
+	rather than a search.
+
+	The /usr/bin entry is a launcher rather than upstream's symlink, because
+	the application has to be started in a new session. It resolves the
+	user's environment by spawning an interactive login shell, and an
+	interactive bash that finds itself in a background process group signals
+	its own process group to stop and waits to be foregrounded. On a session
+	started with startx that group is the entire desktop, so launching the
+	application stopped twenty-three processes here, the window manager and
+	the panel among them, and looked exactly like a hang. Starting it in a
+	new session removes the controlling terminal, so the shell skips job
+	control and signals nothing. The full reasoning is in
+	files/launcher.sh, and it is upstream's bug rather than this
+	repository's.
+
+	~/.claude is shared with dev-util/claude-code-bin, so signing into
+	this application can change the command-line tool's login state.
+
+	The Manifest is hand-written, for the reason given under
+	claude-code-bin above. There is no git tag and no release index: the
+	version comes from the apt Packages index under
+	dists/stable/main/binary-<arch>, and it has to be confirmed against
+	the .deb's last-modified header, because upstream moved from a 1.x
+	series to a 20.x one during 2026 and a naive sort across that change
+	is not trustworthy.
 
 Requirements
 ------------
@@ -362,6 +474,15 @@ Requirements
 
 mesa pulls dev-python/Mako and dev-python/PyYAML, so the ::python
 repository is needed as well.
+
+claude-desktop's options pull packages from repositories this one does not
+master, so each option needs its provider added. cowork needs
+::virtualization for app-virtualization/qemu. appindicator, portal,
+screencast and ssh need ::desktop, for libayatana-appindicator,
+xdg-desktop-portal and xdg-desktop-portal-gtk, pipewire and bubblewrap. ssh
+also needs ::net for socat; its openssh is in arbor. Checked with cave show
+rather than recalled. None of these is a master of this one; all are
+ordinary dependencies.
 
 
 Adding it
@@ -423,6 +544,196 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	byte identical to the images built when the two shared one, so the stale
 	tree hazard had not bitten here; the separation is insurance.
 
+	claude-desktop builds and installs with cowork, keyring, notifications
+	and shortcuts enabled, 672 MB on disk. ldd reports no missing libraries
+	for the application binary. chrome-sandbox is installed 0755 and no
+	file under /opt/claude-desktop carries a setuid or setgid bit or is
+	world-writable, which is now asserted over the whole tree rather than
+	argued from how the files got there. The form is Portage's, from
+	bin/install-qa-check.d/90world-writable: a find over the image for a mode
+	class, collected and acted on if non-empty. Nothing in arbor,
+	::virtualization or ::desktop does this because Exherbo has no equivalent
+	layer and paludis runs no such check, so what Gentoo gets from its package
+	manager has to be written into the package here or not exist. It is
+	deliberately stricter than Gentoo's: Portage warns on world-writable and
+	dies only when set*id and world-writable combine, because it speaks for
+	every package and setuid is legitimate for sudo and mount. This speaks for
+	one package where none of the three is ever legitimate, so all three die.
+	It runs over the whole image rather than the install root alone, since
+	/usr/bin and the share tree are installed too, and covers directories as
+	well as files: a world-writable directory would let any local account
+	replace a library and gain execution as every user of the application, and
+	a files-only find cannot see one.
+
+	The launcher is installed on PATH with its install path and the absolute
+	path to setsid both substituted, and the desktop entry and hicolor icons
+	are installed. The user-namespace sandbox it needs is
+	available: CONFIG_USER_NS is enabled and an unprivileged
+	unshare --user succeeds. Metadata generates and dependencies resolve
+	both at the defaults and with every option enabled, and the downloads
+	for both architectures match the sha256 the apt index publishes.
+
+	Its assertions were proved to fire rather than merely to pass, by the
+	same method: the block lifted out of the exheres and run against staged
+	images. chrome-sandbox at 0755 passes, at 4755 dies, at 2755 dies, and
+	missing dies. The 2755 case is the one the earlier test for the setuid
+	bit alone would have passed. The binary check dies when the file is not
+	executable. On the desktop entry, a renamed target and an added fifth
+	action pointing into /opt both die, and both PASSED the earlier count of
+	Exec lines, which is why that assertion was replaced; a harmless upstream
+	reformat passes, and the earlier count would have killed the build on it.
+	A widened MimeType line dies, and a missing entry dies. The payload
+	enumeration guard dies both when an install line is dropped and when
+	upstream adds a top-level file. The tree-wide mode assertion dies on a
+	setuid file at the top, on a setgid file nested two directories down, and
+	on a world-writable one.
+
+	The launcher is this repository's own file rather than upstream's, and the
+	positive check is one anchored match on the exec line rather than two
+	separate searches for the substituted paths. Two searches are satisfied by
+	a comment that happens to name either path, and a fixed-string search is
+	satisfied by a substring, so a launcher execing a path one character longer
+	than the installed binary would pass while pointing at a file that was
+	never installed. Anchoring on the exec line also establishes the order of
+	the two substitutions and that the launcher execs at all. Measured: the
+	real file passes; a sed that silently matched nothing dies, whether the
+	placeholder was renamed inside the @@ convention or out of it; a renamed
+	exec target dies; the exec line removed with both paths left in a comment
+	dies; and --wait dropped dies.
+
+	A third round added four more assertions on the desktop entry and two on
+	the archive, and they are
+	proved the same way. It dies if any Exec line carries an argument this
+	package has not reviewed, which closed a real hole: Exec=claude-desktop
+	--no-sandbox routes through the launcher, leaves chrome-sandbox at 0755 and
+	satisfied every other assertion here while making every launch unsandboxed.
+	It dies if the entry is D-Bus activatable or carries a TryExec that is not
+	the launcher, since both reach the application without going through it.
+	The MIME claim is checked element by element rather than as one literal
+	line, so an upstream reorder passes and anything added dies. And
+	usr/share/applications is counted the way usr/lib is, with the archive's
+	usr/share directory set pinned, so a bump adding a dbus-1 service directory
+	fails the build rather than being dropped. Both counts include symlinks,
+	since doins and doexe dereference them and a dropped link is invisible to a
+	files-only count.
+
+	That last assertion earned itself by failing on its first run: the set is
+	applications, doc, icons, lintian and pixmaps, not the three that get
+	installed. doc and lintian are Debian packaging artefacts, a copyright file
+	and a lintian override, deliberately left out. The expectation written into
+	the assertion was wrong and the assertion caught it inside one build.
+
+	Not every predicate in the package has been made to fire. The ones that
+	have are listed above. The pkg_pretend guard refusing cowork off amd64
+	cannot be, since it needs armv8 to reach. The rest are preconditions rather
+	than guards against a bump, and are recorded here as unproved: the setsid
+	path test in src_prepare, the floor on the Exec count, the arm that fires
+	when the entry does not carry exactly one MimeType line, the arm that fires
+	when it stops registering the claude:// scheme, and the allowlist over the
+	archive's usr/lib directories, which is the same predicate as the usr/share
+	one that did fire on its first run.
+
+	A fourth round replaced the sandbox-switch guard, which had been a blocklist
+	of four Chromium switch names. A blocklist over a file somebody else
+	controls can only name what has already been thought of, and four switches
+	walked past it, measured: --disable-seccomp-filter-sandbox,
+	--renderer-cmd-prefix, --gpu-launcher and --browser-subprocess-path. The
+	last three are worse than --no-sandbox, because they replace or wrap the
+	subprocess binary outright. It is an allowlist over the Exec tokens now, the
+	same shape as the MIME check, so anything unrecognised stops the build. The
+	real
+	entry passes, and those four plus --no-sandbox all die.
+
+	A fifth round found the same hole a third time, in the key rather than the
+	value. Every guard on the desktop entry read it with a ^Key= grep. The
+	specification says space around the equals sign is ignored and GLib
+	implements that, plus leading indentation, so "Exec = claude-desktop
+	--no-sandbox %U" and an indented "  Exec=..." are read back in full by the
+	parser behind update-desktop-database, gio launch and every GTK desktop and
+	were seen by none of the greps. Measured against g_key_file_get_value
+	directly rather than from the specification. TryExec and DBusActivatable
+	failed open the same way, since an empty first grep makes the negated
+	pipeline pass. Every key match tolerates both spellings now, and values are
+	taken with a shortest-match strip that survives the spaces. Proved: the real
+	entry passes; the spaced key, the indented key, and a file whose main line
+	is clean while one action group is reformatted all die naming the switch.
+
+	That round also found a guard that had been weakened rather than
+	strengthened. A grep -m1 had been added to the MimeType check to handle a
+	duplicate key; GLib resolves a duplicate to the last occurrence, so reading
+	the first validated a superseded line while the honoured one claimed
+	x-scheme-handler/http. It asserts exactly one MimeType line now and does not
+	depend on resolution order. And the launcher's own exec line was matched by
+	prefix, so --no-sandbox appended to it passed; it is whole-line equality
+	now, which also pins the forwarded arguments.
+
+	The mode assertion excludes symlinks. A symlink's own mode is always 0777
+	and is never consulted by the kernel, so including them could only ever
+	produce a false positive, and a false positive is what would get the
+	assertion weakened. Measured: a clean tree carrying a symlink is no longer
+	a hit, and a setgid file and a world-writable directory still are.
+
+	The sh -n check on the launcher was measured rather than assumed and does
+	less than its comment first claimed. /bin/sh here is a symlink to bash,
+	so sh -n is bash -n and a bash array in that file passes it. bash --posix
+	-n accepts one too. The check is kept as a plain syntax check and the
+	comment now says only that. It was then proved to fire: /bin/sh -n over a
+	launcher with an unterminated if reports the syntax error and exits
+	non-zero.
+
+	A sixth round found a fourth depth of the same hole, and this one is in a
+	value rather than a key. The DBusActivatable guard matched the literal
+	true. GLib's boolean parser reads 1 as TRUE as well, measured with
+	g_key_file_get_boolean and confirmed one level up with g_app_info_launch
+	under dbus-run-session, where an entry carrying either value takes the
+	org.freedesktop.Application path and never reaches the launcher. So
+	DBusActivatable=1 walked past it. It is an allowlist over the value now,
+	passing only false and 0; true, 1, TRUE and the spaced form all die.
+
+	That round also caught a false positive introduced by the fifth. Trimming
+	moved when the MIME split changed to IFS=';', which makes whitespace stop
+	being a separator, so a spec-legal "MimeType = a;b" reached the loop with a
+	space on the first element and died, while GLib read the same line clean.
+	Measured against g_key_file_get_string_list, which also settles how far to
+	trim: GLib strips whitespace after the equals sign and keeps it after a
+	semicolon, so the value is trimmed once and the elements are not. A space
+	after the equals sign passes and a space after a semicolon dies, which is
+	what the parser does.
+
+	A seventh round, narrowed to the sixth's own diff, found that the fix for
+	that had overshot in the other direction. A default-IFS read strips both
+	ends; GLib strips only the leading one, so a value ending in whitespace, or
+	one ending in a semicolon and a space, passed where the parser would have
+	carried the space into the type. The strip is leading-only now, by sed,
+	which reproduces the parser exactly. The same narrow round confirmed the
+	rest of that diff sound: the loop variables are declared and do not leak,
+	die inside a process-substitution loop aborts the build rather than a
+	subshell, dropping edo from the launcher check changed no behaviour while
+	adding a message, and every removal that exact-set equality used to catch is
+	caught by a do-function dying on a missing source.
+
+	The directory pins became allowlists for the same reason. Exact-set
+	equality dies on a removal as well as an addition, and a removal is benign
+	here: doc and lintian are Debian packaging artefacts this package does not
+	install, so upstream dropping a lintian override would have stopped the
+	build with a message saying something new was present. Proved: the dropped
+	override now passes and an added dbus-1 directory still dies, naming it.
+
+	That difference is the general rule worth keeping, and it is the one thing
+	from six rounds that applies beyond this package. An assertion's repair path
+	matters as much as its predicate. When an allowlist fires, the repair is to
+	review the new token and add it, and the guard survives. When an equality
+	fires, the repair is to paste the new value in, and the second time anyone
+	meets it the guard is deleted. So the Exec token and MIME element allowlists
+	are expected to fire on ordinary bumps and that is correct: the message says
+	the argument has not been reviewed, and the fix is to review it and add one
+	token, never to drop the arm.
+
+	claude-desktop also runs. Launched through the installed launcher the
+	way the desktop entry does, it reaches a full startup and loads
+	claude.ai, with twelve processes, its own session and no controlling
+	terminal, and nothing on the system stopped.
+
 	libglvnd-1.7.0-r1 unpacks, builds and installs.
 
 	xlibre-server builds, installs and starts. On display :1 it loaded
@@ -469,6 +780,23 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	the artifact claude-code-bin fetches.
 
 Not verified:
+
+	Cowork has never been started, so nothing is known about the microVM
+	working end to end. The option is wired up and all four requirements are
+	present on this machine, which establishes that the feature can be
+	reached, not that it works.
+
+	claude-desktop has only ever been built with cowork, keyring,
+	notifications and shortcuts. appindicator, portal, screencast and ssh
+	have never been built here, so what is established for those four is that
+	their dependencies resolve, not that anything they enable works.
+
+	The enumeration guards compare counts rather than names, so they establish
+	that nothing was dropped, not which file would be missing, and a bump that
+	added and removed a file in the same step would pass. The counts have only
+	been taken against the amd64 archive, which is also the only one ever
+	installed here, so on armv8 these are the assertions most likely to fire
+	first and on a difference that is not a defect.
 
 	The three Arch patches apply cleanly but their effects have not been
 	exercised here; 0002 concerns a hardware cursor crash and 0005 a

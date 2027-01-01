@@ -1,0 +1,613 @@
+# Copyright 2026 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+# Based in part upon 'google-chrome-bin-159.0.8154.112.exheres-0' from ::desktop,
+# which is:
+#     Copyright 2017-2018 Rasmus Thomsen <cogitri@exherbo.org>
+
+require gtk-icon-cache freedesktop-desktop
+
+SUMMARY="Anthropic's desktop application for Claude"
+DESCRIPTION="
+A prebuilt Electron application, repackaged from the official Linux .deb rather
+than built from source; upstream publishes no sources. Chromium and its
+dependencies are bundled, so security fixes for anything inside the tree arrive
+only when this package is bumped.
+
+Upstream's .deb installs an apt repository and a signing key from its postinst
+so that a direct download becomes apt-managed. Extraction never runs postinst,
+and the registration files are not in the archive, so nothing here touches
+another package manager. The same postinst also writes an unconfined AppArmor
+profile, registers a GNOME Shell search provider and registers three MIME
+types. The AppArmor profile and the search provider are not reproduced here,
+because extraction never runs postinst. THE MIME TYPES ARE, by a different
+route: upstream's desktop entry carries them on its MimeType line, this package
+installs that file as shipped, and freedesktop-desktop_pkg_postinst runs
+update-desktop-database over it. One of the three is the x-scheme-handler/claude
+URL handler, which is what lets a claude:// link from another application reach
+this one, so it is kept rather
+than stripped; ::desktop ships chromium, firefox and thunderbird registering
+scheme handlers the same way.
+"
+HOMEPAGE="https://claude.ai/download"
+
+# There is no git tag and no release index. The version comes from the apt
+# Packages index at
+#   https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-<arch>/Packages
+# which lists every release; take the highest Version: and confirm it against
+# the .deb's last-modified header, because the scheme changed from a 1.x series
+# to a 20.x one in 2026 and a naive sort across the change is not trustworthy.
+MY_BASE="https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop"
+
+DOWNLOADS="
+    platform:amd64? ( ${MY_BASE}/claude-desktop_${PV}_amd64.deb )
+    platform:armv8? ( ${MY_BASE}/claude-desktop_${PV}_arm64.deb )
+"
+
+LICENCES="all-rights-reserved"
+SLOT="0"
+PLATFORMS="~amd64 ~armv8"
+
+# WHAT IS OPTIONAL HERE IS DECIDED BY THE ELF, NOT BY UPSTREAM'S CONTROL FILE.
+# Debian lists libnotify, libsecret, libXtst, PipeWire and the portal under
+# Depends, but none of them appears in the binary's NEEDED set, read off this
+# exact release with readelf:
+#
+#   libasound libatk libatk-bridge libatspi libcairo libcups libdbus-1
+#   libexpat libgbm libgio libglib libgobject libgtk-3 libnspr4 libnss3
+#   libnssutil3 libpango libsmime3 libudev libX11 libxcb libXcomposite
+#   libXdamage libXext libXfixes libxkbcommon libXrandr
+#
+# Everything in that list is unconditional below, because without it the
+# application does not start, with one exception: libudev is linked but is
+# reached through the eudev or systemd provider rather than a plain
+# dependency, so it is scoped. Two unconditional dependencies are in neither
+# list, ca-certificates and xdg-utils; both carry an annotation naming what
+# reaches them. Everything Debian declares that is NOT in the set is
+# dlopened or reached through a helper, so its absence costs a feature rather
+# than the program, which is what an option is for. Note which way round that
+# puts audio and printing: libasound and libcups ARE linked, so they are not
+# options, which is the opposite of what the Recommends list suggests.
+#
+# Cowork boots a sandboxed qemu microVM and reaches it over AF_VSOCK. THE cowork
+# OPTION BELOW INSTALLS NOTHING AND CHANGES NO FILE. This is a prebuilt tree, the
+# paths are compiled into app.asar and no phase branches on the option, so all it
+# does is declare what has to be present for the feature to work. Said plainly
+# here because a reader will otherwise go looking for the part that does something.
+#
+# What the application actually probes, read out of app.asar rather than guessed:
+#
+#   qemu       /usr/bin/qemu-system-x86_64, or -aarch64 on arm64. A single
+#              hardcoded path, not a PATH search.
+#   firmware   /usr/share/OVMF/OVMF_CODE_4M.fd, then /usr/share/OVMF/OVMF_CODE.fd.
+#              The writable variable store is NOT probed separately: it is
+#              derived by replacing CODE with VARS in whichever path matched, so
+#              a matching OVMF_VARS*.fd must sit beside the one that is found.
+#   virtiofsd  /usr/libexec/virtiofsd, then /usr/bin/virtiofsd, then the copy
+#              bundled in resources/. The fallback is why it is not a dependency.
+#
+# The fourth requirement cannot be expressed as a dependency at all: the host
+# kernel needs CONFIG_VHOST_VSOCK, the transport the client uses to reach the
+# guest. That is a postinst note instead.
+MYOPTIONS="
+    ( platform: amd64 armv8 )
+    ( providers: eudev systemd ) [[ number-selected = exactly-one ]]
+    appindicator [[
+        description = [ Tray icon through the Ayatana application-indicator protocol ]
+    ]]
+    cowork [[
+        description = [ Pull in the qemu and OVMF firmware that Cowork's sandboxed microVM needs. The host kernel must also have CONFIG_VHOST_VSOCK ]
+    ]]
+    keyring [[
+        description = [ Keep credentials in a secret-service keyring through libsecret, rather than in a file ]
+    ]]
+    notifications [[
+        description = [ Desktop notifications, which dlopen libnotify rather than linking it ]
+    ]]
+    portal [[
+        description = [ File dialogs and screen sharing through xdg-desktop-portal; a backend is needed as well ]
+    ]]
+    screencast [[
+        description = [ Screen capture through PipeWire, which is the portal's path rather than an independent one; the X11 path uses XShm and needs neither ]
+    ]]
+    shortcuts [[
+        description = [ Global shortcuts on X11 through libXtst; native Wayland uses the GlobalShortcuts portal instead ]
+    ]]
+    ssh [[
+        description = [ Remote and sandboxed session helpers: the bundled askpass, openssh, socat and bubblewrap ]
+    ]]
+"
+
+RESTRICT="mirror strip test"
+
+DEPENDENCIES="
+    build+run:
+        sys-apps/util-linux [[ note = [ for setsid, which the launcher calls rather than any binary linking against it; needed at build time as well, because src_prepare asserts its path before substituting it into the launcher ] ]]
+    run:
+        app-misc/ca-certificates [[ note = [ the trust store the binary reads; it references /etc/ssl/certs directly ] ]]
+        dev-libs/at-spi2-core
+        dev-libs/expat
+        dev-libs/glib:2
+        dev-libs/nspr
+        dev-libs/nss
+        net-print/cups
+        sys-apps/dbus
+        sys-libs/glibc
+        sys-libs/libgcc:*
+        sys-sound/alsa-lib
+        x11-apps/xdg-utils [[ note = [ for xdg-open, which the binary and three files in the bundle reference, used to open external links ] ]]
+        x11-dri/mesa
+        x11-libs/cairo
+        x11-libs/gtk+:3
+        x11-libs/libX11
+        x11-libs/libXcomposite
+        x11-libs/libXdamage
+        x11-libs/libXext
+        x11-libs/libXfixes
+        x11-libs/libXrandr
+        x11-libs/libxcb
+        x11-libs/libxkbcommon
+        x11-libs/pango
+        appindicator? ( dev-libs/libayatana-appindicator )
+        cowork? (
+            platform:amd64? (
+                app-virtualization/edk2-ovmf
+                app-virtualization/qemu[amd64]
+            )
+        )
+        keyring? ( dev-libs/libsecret:1 )
+        notifications? ( x11-libs/libnotify )
+        portal? ( sys-apps/xdg-desktop-portal )
+        providers:eudev? ( sys-apps/eudev )
+        providers:systemd? ( sys-apps/systemd )
+        screencast? ( media/pipewire )
+        shortcuts? ( x11-libs/libXtst )
+        ssh? (
+            net-misc/openssh
+            net-misc/socat
+            sys-apps/bubblewrap
+        )
+    suggestion:
+        keyring? (
+            gnome-desktop/gnome-keyring [[
+                description = [ A secret-service daemon, without which libsecret has nothing to talk to ]
+            ]]
+        )
+        portal? (
+            sys-apps/xdg-desktop-portal-gtk [[
+                description = [ A portal backend, without which the portal itself does nothing ]
+            ]]
+        )
+"
+
+WORK="${WORKBASE}"
+
+CLAUDE_DEST=/opt/${PN}
+
+# Cowork is amd64-only here, and the dependency above says so by being scoped.
+# On its own that would leave the option resolving cleanly on armv8 and doing
+# nothing, which is the silent no-op this package should not ship: there is no
+# OVMF for arm64 in any repository reachable from here, app-virtualization/edk2-ovmf
+# is PLATFORMS="~amd64" and builds OvmfX64 only, and the application probes
+# qemu-system-aarch64 on that platform in any case. Refuse it in pretend, before
+# anything is fetched, so the answer is a sentence rather than a VM that never boots.
+# The scoping on the dependency and this guard are belt and braces, and the guard
+# is the load-bearing half: it refuses before anything is fetched, and the scoping
+# means the option pulls nothing in if the guard is ever bypassed. If an arm64
+# OVMF appears, widening one without the other does nothing, so widen both.
+pkg_pretend() {
+    if option cowork && ! option platform:amd64 ; then
+        die "cowork is amd64-only in this repository: no OVMF firmware is packaged for arm64, and the qemu dependency pins the x86_64 target because the application's firmware and binary paths are hardcoded."
+    fi
+}
+
+pkg_setup() {
+    exdirectory --allow /opt
+}
+
+src_unpack() {
+    # Exherbo's unpack handles a .deb natively; see unpack_suffixes in
+    # /usr/share/paludis/eapis/exheres-0.conf, which lists "a,deb". default
+    # leaves debian-binary, control.tar.xz and data.tar.xz here and the inner
+    # tarball carries the tree. Same two-line shape as net-www/google-chrome-bin
+    # and net-im/slack.
+    default
+
+    edo tar xf data.tar.xz
+}
+
+src_prepare() {
+    default
+
+    # Same shape as net-im/discord-bin: stage the launcher under the name it
+    # will be installed as, and substitute the install path into it.
+    edo cp "${FILES}"/launcher.sh "${TEMP}"/${PN}
+    edo sed -i -e "s:@@DESTDIR@@:${CLAUDE_DEST}:g" "${TEMP}"/${PN}
+
+    # setsid by absolute path, for the same reason the interpreter is hardcoded
+    # one line into the file: a launcher started by a desktop entry inherits
+    # whatever PATH that session has, and resolving the binary through it hands
+    # the choice away. util-linux is a dependency, so the path is known here.
+    [[ -x /usr/$(exhost --target)/bin/setsid ]] \
+        || die "setsid is not where util-linux installs it, so the launcher cannot be built"
+    edo sed -i -e "s:@@SETSID@@:/usr/$(exhost --target)/bin/setsid:g" "${TEMP}"/${PN}
+
+    # Same two checks dev-util/claude-code-bin makes on its own launcher, for
+    # the same reason: a placeholder that is renamed or added later would
+    # otherwise ship verbatim, and the installed launcher would exec a relative
+    # path resolved against the caller's working directory.
+    # Whole-line equality on the exec line, rather than checks that the
+    # substituted paths appear somewhere in the file. Two separate greps are
+    # satisfied by a comment that happens to name either path, and a plain
+    # fixed-string check is satisfied by a substring, so a launcher execing
+    # ${CLAUDE_DEST}/${PN}-bin would pass one on ${CLAUDE_DEST}/${PN} while
+    # pointing at a file that was never installed. Both measured. -x with -F is
+    # what removes the substring problem, so -F is right here and a regex would
+    # be the weaker form. Matching the whole line also establishes the order of
+    # the two substitutions, that the launcher execs rather than backgrounding,
+    # and what else is on the line, which a prefix match does not: --no-sandbox
+    # appended to our own exec line passed the prefix form. Measured.
+    grep -qxF "exec /usr/$(exhost --target)/bin/setsid --wait --fork ${CLAUDE_DEST}/${PN} \"\$@\"" \
+        "${TEMP}"/${PN} \
+        || die "the launcher's exec line is not the expected whole line, so either a substitution missed or launcher.sh was changed; the literal here and the file are meant to move together"
+    # Every line, comments included. Excluding comments was tried and reverted:
+    # it was added against a false positive nobody has met, the launcher's prose
+    # names no placeholder, and grep -v on a leading # drops any content line
+    # starting with one, such as a shebang or a heredoc body. If a future
+    # comment ever does name a placeholder the build stops loudly on our own
+    # file and the comment gets reworded, which is the cheap direction.
+    ! grep -q '@@' "${TEMP}"/${PN} \
+        || die "an unsubstituted placeholder remains in the launcher"
+
+    # A syntax check by /bin/sh itself, named explicitly rather than as sh,
+    # which would resolve through the build environment's PATH and could test an
+    # interpreter that will never run this file. Where /bin/sh is bash, as on
+    # Exherbo, this is literally bash -n and catches no bashism
+    # at all; it still catches a plain syntax error, which is what it is for.
+    # Measured, not assumed: a bash array in this file passes sh -n here.
+    edo /bin/sh -n "${TEMP}"/${PN}
+}
+
+src_install() {
+    exeinto ${CLAUDE_DEST}
+    # UPSTREAM SHIPS chrome-sandbox AS -rwsr-xr-x, SO THE SETUID BIT IS PRESENT
+    # IN THE ARCHIVE AND HAS TO BE DROPPED RATHER THAN SIMPLY NOT SET. doexe
+    # installs 0755, which is what net-im/discord-bin and net-www/google-chrome-bin
+    # both do: Exherbo uses the kernel user-namespace sandbox, and where that is
+    # unavailable Chromium aborts rather than running unsandboxed, so it fails
+    # closed. Preserving upstream's mode would give a setuid-root Chromium.
+    doexe "${WORK}"/usr/lib/${PN}/chrome-sandbox
+    doexe "${WORK}"/usr/lib/${PN}/${PN}
+    doexe "${WORK}"/usr/lib/${PN}/chrome_crashpad_handler
+    doexe "${WORK}"/usr/lib/${PN}/libffmpeg.so
+    doexe "${WORK}"/usr/lib/${PN}/libvk_swiftshader.so
+    doexe "${WORK}"/usr/lib/${PN}/libvulkan.so.1
+
+    insinto ${CLAUDE_DEST}
+    doins "${WORK}"/usr/lib/${PN}/chrome_100_percent.pak
+    doins "${WORK}"/usr/lib/${PN}/chrome_200_percent.pak
+    doins "${WORK}"/usr/lib/${PN}/resources.pak
+    doins "${WORK}"/usr/lib/${PN}/icudtl.dat
+    doins "${WORK}"/usr/lib/${PN}/snapshot_blob.bin
+    doins "${WORK}"/usr/lib/${PN}/v8_context_snapshot.bin
+    doins "${WORK}"/usr/lib/${PN}/version
+    # The loader finds the bundled software driver through this manifest.
+    doins "${WORK}"/usr/lib/${PN}/vk_swiftshader_icd.json
+    doins "${WORK}"/usr/lib/${PN}/LICENSES.chromium.html
+
+    # resources/ carries seven executables of its own, among them virtiofsd,
+    # cowork-linux-helper, claude-ssh-askpass, chrome-native-host and the
+    # bundled github MCP server, so it goes in executable as discord-bin's does.
+    # locales/ is data and does not need the mode, but it is swept into the
+    # same insopts rather than ordered around it: install -m REWRITES the mode
+    # on every file, which is what makes the no-setuid assertion below true of the
+    # whole tree by construction rather than by inspection.
+    insopts -m0755
+    doins -r "${WORK}"/usr/lib/${PN}/locales
+    doins -r "${WORK}"/usr/lib/${PN}/resources
+    insopts -m0644
+
+    # The /usr/bin entry is a LAUNCHER, not upstream's symlink to the binary,
+    # because the application has to be started in a new session or it stops
+    # the whole desktop on a startx login. The reasoning is in files/launcher.sh
+    # at length, since it is not guessable from this line. The desktop file's
+    # Exec=claude-desktop depends on this name being on PATH, and all four of
+    # its Exec lines go through it.
+    exeinto /usr/$(exhost --target)/bin
+    doexe "${TEMP}"/${PN}
+
+    # Upstream's desktop entry is installed as shipped. It is already free of
+    # distribution-specific paths, names the icon claude-desktop, and carries
+    # the StartupWMClass and the three desktop actions.
+    insinto /usr/share/applications
+    doins "${WORK}"/usr/share/applications/com.anthropic.Claude.desktop
+
+    insinto /usr/share
+    doins -r "${WORK}"/usr/share/icons
+    doins -r "${WORK}"/usr/share/pixmaps
+
+    # The fifteen top-level files above are enumerated by name rather than swept,
+    # which is deliberate, but nothing until now checked the enumeration still
+    # covers the archive. A bump that adds a top-level file would have it
+    # silently dropped: the build succeeds, every other assertion passes, and
+    # RESTRICT="strip" means no QA pass looks either. Electron bumps do exactly
+    # this, adding a .pak or a graphics library when a build switches backend.
+    # Counts rather than names, so the message points at the comparison to make
+    # rather than pretending to know which file is new.
+    # No floor on the archive side: the six doexe and nine doins calls above are
+    # the floor, since an exheres do-function dies on a missing source, so this
+    # is never reached with an empty or absent archive directory.
+    # Symlinks are counted as well as regular files: doexe and doins dereference
+    # them, so a dropped link is invisible to a -type f count, and Chromium trees
+    # do ship top-level .so links in some builds.
+    local in_archive in_image share_archive share_image share_dir lib_dir
+    in_archive=$(find "${WORK}"/usr/lib/${PN} -maxdepth 1 \( -type f -o -type l \) | wc -l)
+    in_image=$(find "${IMAGE}${CLAUDE_DEST}" -maxdepth 1 \( -type f -o -type l \) | wc -l)
+    [[ ${in_archive} -eq ${in_image} ]] \
+        || die "the archive has ${in_archive} top-level files and ${in_image} were installed; compare ${WORK}/usr/lib/${PN} against the doexe and doins lists above"
+
+    # usr/share is enumerated by name too, and it is the subtree where a new file
+    # changes how the application is launched: a dbus-1/services entry added by a
+    # bump would be dropped silently and D-Bus activation would simply not work.
+    share_archive=$(find "${WORK}"/usr/share/applications -maxdepth 1 \( -type f -o -type l \) | wc -l)
+    share_image=$(find "${IMAGE}"/usr/share/applications -maxdepth 1 \( -type f -o -type l \) | wc -l)
+    [[ ${share_archive} -eq ${share_image} ]] \
+        || die "the archive has ${share_archive} files in usr/share/applications and ${share_image} were installed"
+    # Five directories, of which three are installed. doc/ holds a Debian
+    # copyright file and lintian/ a Debian override, both packaging artefacts
+    # of the .deb rather than application data, and neither belongs on an
+    # Exherbo system. All five are allowed rather than the three we take, so a
+    # sixth appearing is a build failure instead of a silent omission. The
+    # first run of this assertion caught the expectation being wrong, which is
+    # the whole argument for writing it.
+    # Allowlists rather than exact-set equality, on both trees. Equality dies on
+    # a removal as well as an addition, and a removal here is benign: doc and
+    # lintian are Debian packaging artefacts this package does not install, so
+    # upstream dropping a lintian override would have stopped the build with a
+    # message saying something new was present. The repair for that is to paste
+    # the new set in, and the second time anyone meets it the pin gets deleted,
+    # which is the one assertion that would catch a dbus-1 service directory
+    # appearing. An allowlist only fires on what it is for, and its repair is to
+    # review the new directory and add it, which leaves the guard intact.
+    while IFS= read -r lib_dir ; do
+        case ${lib_dir} in
+            locales|resources) ;;
+            *) die "the archive's usr/lib/${PN} holds a directory this package has not reviewed, so something new is present and is not being installed: ${lib_dir}" ;;
+        esac
+    done < <(find "${WORK}"/usr/lib/${PN} -maxdepth 1 -mindepth 1 -type d -printf '%f\n')
+    while IFS= read -r share_dir ; do
+        case ${share_dir} in
+            applications|doc|icons|lintian|pixmaps) ;;
+            *) die "the archive's usr/share holds a directory this package has not reviewed, so something new is present and is not being installed: ${share_dir}" ;;
+        esac
+    done < <(find "${WORK}"/usr/share -maxdepth 1 -mindepth 1 -type d -printf '%f\n')
+
+    # The mode argument above is about how files got here, not about what is
+    # there, and it holds only while every file arrives through doins or doexe.
+    # A bump reaching for cp -a to preserve a layout would break it silently,
+    # and upstream's archive does carry a 4755 file to copy.
+    #
+    # The form is Portage's, from bin/install-qa-check.d/90world-writable: find
+    # over the image for a mode class, collect into a variable, act if it is
+    # non-empty. Nothing in arbor, ::virtualization or ::desktop does this,
+    # because on Exherbo there is no equivalent layer; paludis runs no such
+    # check, so what Gentoo gets from the package manager has to be written
+    # here or not exist.
+    #
+    # It is DELIBERATELY STRICTER THAN GENTOO'S, and the difference is the
+    # point. Portage only warns on world-writable and only dies when set*id and
+    # world-writable combine, because it speaks for every package and setuid
+    # alone is legitimate for sudo, mount and the rest. This speaks for one
+    # package, where none of the three is ever legitimate: the sandbox is meant
+    # to be unprivileged and every file here is installed through an insopts
+    # mode. So all three die.
+    local privileged
+    # Over the whole image, not just the install root, since /usr/bin and the
+    # share tree are installed too and the argument above is precisely that a
+    # mode claim should not rest on how a file got somewhere. Directories are
+    # included as well as files: a world-writable directory lets any local
+    # account replace libffmpeg.so and get execution as every user of the
+    # application, and a -type f find cannot see it.
+    # Files and directories only. A symlink's own mode is always 0777 and is
+    # never consulted by the kernel, so including symlinks can only ever produce
+    # a false positive, and a false positive here is what would get this
+    # assertion weakened. Portage's check is files-only for its own reasons; the
+    # deliberate difference is the directories and the strictness, not this.
+    privileged=$(find "${IMAGE}" \( -type f -o -type d \) \( -perm /6000 -o -perm -2 \))
+    [[ -z ${privileged} ]] \
+        || die "a setuid, setgid or world-writable path was installed: ${privileged}"
+
+    # Assert the sandbox came out unprivileged. This is the one mode in the
+    # package that can be wrong without anything failing at build time, and the
+    # failure is a Chromium running as root. The exact mode is asserted rather
+    # than the absence of one bit: a -u test passes a setgid or world-writable
+    # file, and arbor's form is to assert the good state with || die rather
+    # than trap the bad one with && die.
+    [[ $(stat -c%a "${IMAGE}${CLAUDE_DEST}"/chrome-sandbox) == 755 ]] \
+        || die "chrome-sandbox must be installed 0755; upstream ships it 4755 and a setuid Chromium is what this guards against"
+    [[ -x ${IMAGE}${CLAUDE_DEST}/${PN} ]] \
+        || die "the application binary was not installed"
+
+    # The launcher is only reached if the desktop entry goes through it, and
+    # that entry is upstream's file installed as shipped, so this asserts a
+    # claim about someone else's file rather than our own. If a bump points
+    # Exec= at an absolute path inside the tree, the launcher is bypassed, the
+    # build still succeeds, and the desktop-stopping bug returns silently on a
+    # startx session. The entry currently has a main Exec and three actions, and
+    # the assertion below is deliberately indifferent to how many there are.
+    local entry exec_count bad_exec exec_line exec_token mime_value mime_type dbus_line dbus_value
+    local -a exec_tokens mime_types
+    entry="${IMAGE}"/usr/share/applications/com.anthropic.Claude.desktop
+    [[ -f ${entry} ]] || die "the desktop entry was not installed"
+
+    # Assert the absence of a bad Exec line rather than the count of good ones.
+    # A count passes on a renamed target, because ^Exec=claude-desktop is a
+    # prefix and matches Exec=claude-desktop-wrapper, and passes again when a
+    # fifth action is added alongside four good lines. Both were measured. It
+    # also fails on a harmless upstream reformat, and the reflex fix for that
+    # is to bump the number, which retires the guard.
+    # Every key match below tolerates leading indentation and space around the
+    # equals sign, because the specification says both are ignored and GLib
+    # implements both. Measured against g_key_file_get_value: "Exec = claude-
+    # desktop --no-sandbox %U" and an indented "  Exec=..." are read back in
+    # full by the parser behind update-desktop-database, gio launch and every
+    # GTK desktop, while a ^Exec= grep sees neither. A guard has to read what
+    # the consumer reads. Values are taken with #*= rather than #Exec=, since
+    # the shortest-match strip has to survive the spaces too.
+    exec_count=$(grep -c '^[[:space:]]*Exec[[:space:]]*=' "${entry}")
+    [[ ${exec_count} -ge 1 ]] || die "the desktop entry has no Exec line at all"
+    bad_exec=$(grep '^[[:space:]]*Exec[[:space:]]*=' "${entry}" \
+        | grep -v "^[[:space:]]*Exec[[:space:]]*=[[:space:]]*${PN}\([[:space:]]\|$\)")
+    [[ -z ${bad_exec} ]] \
+        || die "the desktop entry has an Exec line that does not go through the ${PN} launcher: ${bad_exec}"
+
+    # The same file decides which of the user's URLs and file types are routed
+    # here. Exec is pinned above because a bump can bypass the launcher; this
+    # is pinned because a bump can widen the claim. If it ever grew
+    # x-scheme-handler/http this bundled Chromium would be published as a
+    # candidate handler for ordinary web links, and nothing would say so.
+    # Routing through the launcher is not enough on its own: the first token is
+    # all the check above constrains, and Exec=claude-desktop --no-sandbox %U
+    # satisfies it while every launch runs an unsandboxed Chromium. chrome-sandbox
+    # would still be 0755 and every other assertion here would still pass, so this
+    # is the one bypass that defeats the package's central claim without tripping
+    # anything. Switch names are Chromium's own.
+    # An allowlist over the tokens, not a blocklist of switch names. A blocklist
+    # over a file somebody else controls can only name what has already been
+    # thought of: --no-sandbox, --disable-setuid-sandbox, --disable-gpu-sandbox
+    # and --disable-namespace-sandbox were on it, and --disable-seccomp-filter-
+    # sandbox, --renderer-cmd-prefix, --gpu-launcher and --browser-subprocess-path
+    # all walked straight past it. Measured. The last three are worse than
+    # --no-sandbox, because they replace or wrap the subprocess binary outright.
+    # Same shape as the MimeType loop below: anything unrecognised stops the
+    # build for review. read -ra rather than an unquoted for, which would glob.
+    while IFS= read -r exec_line ; do
+        read -ra exec_tokens <<<"${exec_line#*=}"
+        for exec_token in "${exec_tokens[@]}" ; do
+            case ${exec_token} in
+                ${PN}|%[uUfF]) ;;
+                \"claude://*\"|claude://*) ;;
+                *) die "the desktop entry's Exec line carries an argument this package has not reviewed, so the launch is not known to be sandboxed: ${exec_token} in ${exec_line}" ;;
+            esac
+        done
+    done < <(grep '^[[:space:]]*Exec[[:space:]]*=' "${entry}")
+
+    # Exec is not the only route in. A D-Bus activatable entry is started through
+    # org.freedesktop.Application rather than Exec, so the launcher and the new
+    # session are never reached, and whether a given desktop falls back to Exec
+    # is implementation-dependent, which is the worst shape: the bug returns on
+    # some desktops and not others with no build failure anywhere.
+    # An allowlist over the value, not a match on one spelling of true. GLib
+    # reads 1 as TRUE exactly as it reads true, measured with
+    # g_key_file_get_boolean and confirmed with g_app_info_launch under
+    # dbus-run-session: both take the org.freedesktop.Application path and
+    # neither reaches the launcher. TRUE and yes are rejected by GLib as
+    # uninterpretable, and they die here too, deliberately: a bump carrying one
+    # is worth a human look. read -r trims the way GLib trims.
+    while IFS= read -r dbus_line ; do
+        read -r dbus_value <<<"${dbus_line#*=}"
+        case ${dbus_value} in
+            false|0) ;;
+            *) die "the desktop entry's DBusActivatable is ${dbus_value}, which bypasses the ${PN} launcher; GLib reads 1 as true as well as true itself" ;;
+        esac
+    done < <(grep '^[[:space:]]*DBusActivatable[[:space:]]*=' "${entry}")
+    ! grep '^[[:space:]]*TryExec[[:space:]]*=' "${entry}" \
+        | grep -qv "^[[:space:]]*TryExec[[:space:]]*=[[:space:]]*${PN}[[:space:]]*$" \
+        || die "the desktop entry has a TryExec that is not ${PN}"
+
+    # The MIME claim is checked element by element rather than as one literal
+    # line. An exact compare would die on an upstream reorder that widens
+    # nothing, and the reflex fix for that is to paste the new line in, which
+    # retires the guard exactly the way bumping the Exec count would have. This
+    # passes a reorder and dies on anything added.
+    [[ $(grep -c '^[[:space:]]*MimeType[[:space:]]*=' "${entry}") -eq 1 ]] \
+        || die "the desktop entry does not carry exactly one MimeType line; one is required because the check below reads a single line, and a duplicate key would be resolved by GLib to the last occurrence rather than the one read here"
+    # Leading whitespace only, which is precisely what GLib does. Measured
+    # against g_key_file_get_string_list: it chugs the space after the equals
+    # sign and never touches the tail, so "a/b;c/d " yields "c/d " with the
+    # space attached and "a/b;c/d; " yields a bare " " element. A default-IFS
+    # read would have been the obvious way to strip the front, and it was, but
+    # it strips the back too and so passed both of those. That traded one round's
+    # false positive for the next round's false negative in the same guard. A
+    # type carrying whitespace is malformed and dying on it is the point.
+    mime_value=$(sed -n 's/^[[:space:]]*MimeType[[:space:]]*=[[:space:]]*//p' "${entry}")
+    IFS=';' read -ra mime_types <<<"${mime_value}"
+    for mime_type in "${mime_types[@]}" ; do
+        case ${mime_type} in
+            x-scheme-handler/claude|application/vnd.anthropic.mcpb|application/vnd.anthropic.skill) ;;
+            *) die "the desktop entry claims an unexpected MIME type and must be reviewed before this bump ships: ${mime_type}" ;;
+        esac
+    done
+    [[ ${mime_value} == *x-scheme-handler/claude* ]] \
+        || die "the desktop entry no longer registers the claude:// scheme handler"
+}
+
+pkg_postinst() {
+    freedesktop-desktop_pkg_postinst
+    gtk-icon-cache_pkg_postinst
+
+    elog "chrome-sandbox is deliberately not setuid, although upstream's .deb ships"
+    elog "it that way and Gentoo's ebuild sets 4711. Claude Desktop relies on the"
+    elog "kernel user-namespace sandbox, so CONFIG_USER_NS must be enabled. If it"
+    elog "starts with a sandbox error, enable that rather than passing --no-sandbox,"
+    elog "which removes the sandbox altogether."
+    elog ""
+    elog "~/.claude is SHARED WITH dev-util/claude-code-bin and holds login state"
+    elog "for both, so signing in here can change the command-line tool's. Treat it"
+    elog "as secret: it is not a config directory to commit to dotfiles or to put"
+    elog "in an unencrypted backup. Console API keys are not accepted; sign in with"
+    elog "a subscription or with SSO."
+    elog ""
+    elog "Upstream targets XWayland. Set CLAUDE_USE_WAYLAND=1 for native Wayland,"
+    elog "where global shortcuts then need the GlobalShortcuts portal rather than"
+    elog "the X11 path behind the shortcuts option."
+
+    if ! option keyring ; then
+        elog ""
+        elog "Built without the keyring option, so credential material is kept on"
+        elog "disk rather than in a secret-service keyring. This package has not"
+        elog "established where that file is or whether it is encrypted at rest, so"
+        elog "do not assume either way."
+    fi
+
+    if option portal ; then
+        elog ""
+        elog "xdg-desktop-portal needs a BACKEND to do anything. Install"
+        elog "sys-apps/xdg-desktop-portal-gtk, -gnome or -kde to match your desktop."
+    fi
+
+    if option cowork ; then
+        elog ""
+        elog "Cowork needs CONFIG_VHOST_VSOCK in the RUNNING kernel, which no"
+        elog "dependency can express. /dev/vhost-vsock is the thing to check for;"
+        elog "without it the microVM cannot be reached, and note that existing"
+        elog "is not the same as being readable by you. Starting a guest also"
+        elog "needs /dev/kvm. That requirement is upstream's own: the application"
+        elog "ships a localised error string telling the user it lacks permission"
+        elog "for /dev/kvm and to add themselves to the kvm group."
+        elog ""
+        elog "Both of those are host-wide grants, not per-application ones. The"
+        elog "kvm group is given to the login and applies to everything that runs"
+        elog "as you, which here includes a browser engine with a JIT. Note that"
+        elog "the two nodes are not reached the same way: /dev/kvm has the kvm"
+        elog "group convention, /dev/vhost-vsock has no such convention and is"
+        elog "root-only by default, so it needs a udev rule granting a group made"
+        elog "for it rather than a mode change or an existing broad group such as"
+        elog "users, and that membership is a login-wide grant for the node just as"
+        elog "it is for /dev/kvm. Widening that node's mode instead hands"
+        elog "an in-kernel driver to every account on the machine. AF_VSOCK"
+        elog "also has no netfilter hooks, so a channel on it is not visible to"
+        elog "any local firewall rule. The option itself changes nothing; this"
+        elog "note is about what following these instructions changes."
+    else
+        elog ""
+        elog "Built without the cowork option. That removes nothing, since this is"
+        elog "a prebuilt tree: it only means qemu and the OVMF firmware are not"
+        elog "pulled in, so Cowork will fail to start a microVM unless they are"
+        elog "installed for other reasons."
+    fi
+}
+
+pkg_postrm() {
+    freedesktop-desktop_pkg_postrm
+    gtk-icon-cache_pkg_postrm
+}
