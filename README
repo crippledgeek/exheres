@@ -240,20 +240,28 @@ x11-server/xorg-server-9999
 	x11-drivers/* mask; neither is a guarantee, since this repository ships
 	the same names and cannot block them.
 
-	It forwards two options to xlibre-server, dri2 and xephyr. Those are
-	the only option names any consumer constrains anywhere in the tree:
-	dri2 by x11-drivers/xf86-video-intel, xephyr by x11-wm/awesome and
-	x11-wm/i3. Every other spec against the package constrains the version
-	alone.
+	It forwards ONE option to xlibre-server, xephyr. Round eight removed
+	the other. ::x11's xf86-video-intel spells its requirement [dri2(+)],
+	and (+) treats an option as enabled on a package that does not declare
+	it at all, so declaring dri2 here REMOVED that automatic satisfaction
+	instead of providing it. It is gone from MYOPTIONS and DEPENDENCIES.
 
-	The forwarding is one-way, [dri2?][xephyr?], so an option enabled here
+	Two option names appear on any spec against this package anywhere in
+	the tree: dri2, in x11-drivers/xf86-video-intel, and xephyr, in
+	x11-wm/awesome and x11-wm/i3. Every other spec constrains the version
+	alone. THE DEPENDENCY GROUP IS THE LOAD-BEARING PART AND WAS MISSING
+	FROM THIS SECTION UNTIL ROUND EIGHT: both xephyr specs sit in the
+	test: group, not in build, build+run or run, so they bite only under a
+	test-enabled resolve. xf86-video-intel's dri2 spec is a build dep and
+	is therefore the only option constraint that could fire in an ordinary
+	resolve, and it is precisely the one that satisfies itself through (+).
+
+	The forwarding is one-way, [xephyr?], so an option enabled here
 	requires it on xlibre-server and an option left off constrains nothing.
 	The two-way form was tried and is wrong: it also drags the real server
-	down to this package's defaults, so a shim with dri2 off demanded that
-	a working xlibre-server be rebuilt without DRI2. Nothing in the tree
-	asks for the negative form of either option, so the gap is unreachable.
-	The consequence is that a consumer constraining dri2 or xephyr fails to
-	resolve until that option is enabled on this package; see Requirements.
+	down to this package's defaults, so a shim with the option off demanded
+	that a working xlibre-server be rebuilt without it. Nothing in the tree
+	asks for the negative form, so the gap is unreachable.
 
 	The version is 9999, a sentinel that deliberately tracks nothing. It
 	was 25.1.12, tracking xlibre-server, and that is unsafe: both version
@@ -726,7 +734,17 @@ option enabled on the shim, and because the forwarding is one-way the option
 must then also hold on xlibre-server, so if it is currently off there the X
 server is rebuilt.
 
-For x11-wm/awesome or x11-wm/i3, BOTH lines are needed, because the
+For x11-wm/awesome or x11-wm/i3, NEITHER LINE IS NEEDED FOR AN ORDINARY
+RESOLVE. Round eight corrected this section, which previously said both were
+required unconditionally and sent a reader off to rebuild a working X server
+for nothing. Both packages name x11-server/xorg-server[xephyr] in their
+test: dependency group, not in build, build+run or run, so the constraint
+bites only when tests are enabled. Verified with xephyr off on both the shim
+and xlibre-server: a resolve of x11-wm/i3 completes with no unmet option and
+no rebuild of the server, and neither options.conf.d file below exists on the
+maintainer's own machine.
+
+If you DO enable tests for either package, both lines are needed, because the
 forwarding constrains rather than enables: the shim's option makes the spec
 require xephyr on xlibre-server, and paludis will not turn it on for you. In
 /etc/paludis/options.conf.d/xorg-server.conf:
@@ -738,12 +756,8 @@ and in /etc/paludis/options.conf.d/xlibre-server.conf:
 	x11-server/xlibre-server xephyr
 
 The second line is what rebuilds the server and pulls in libxcb and the
-xcb-util set. With only the first, the resolve fails on an unmet option
-requirement and nothing is rebuilt.
-
-The shim's other option, dri2, is currently unreachable: its only consumer
-anywhere in the tree is x11-drivers/xf86-video-intel, which xlibre-server
-blocks. It is kept against a future XLibre port of that driver.
+xcb-util set. With only the first, a test-enabled resolve fails on an unmet
+option requirement and nothing is rebuilt.
 
 ::x11's DRIVERS MUST BE MASKED, and this is separate from the xorg-server pair
 above. The nine drivers ported here win against ::x11's only by version

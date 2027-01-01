@@ -219,7 +219,7 @@ DEPENDENCIES="
         xephyr? ( x11-libs/libXv[>=1.0.5] )
         xfbdev? ( x11-libs/libXv[>=1.0.5] [[ note = [ kdrive servers share the Xv path ] ]] )
     build+run:
-        !x11-server/xorg-server[<9999|>=10000] [[
+        !x11-server/xorg-server[<9999|>=9999.0.1] [[
             description = [ Both install the X server binary, its modules and xorg-server.pc ]
             resolution = uninstall-blocked-before
         ]]
@@ -434,10 +434,18 @@ xlibre-server_src_install() {
     # So the bit is set only for a server with neither: no logind to ask and
     # no wrapper to escalate through, which cannot start without it.
     if ! option suid-wrapper && ! option providers:elogind && ! option providers:systemd-logind ; then
-        # u+s only. g-s is deliberately NOT cleared here: the sweep below
-        # exists to REPORT an unexpected set-id bit, and clearing a setgid bit
-        # upstream may have added would repair silently the one thing the
-        # assertion is for.
+        # u+s only, and g-s is deliberately NOT cleared, because the sweep
+        # below now compares MODES and would catch an upstream setgid bit
+        # rather than repair it silently.
+        #
+        # ROUND EIGHT CORRECTED THIS, and the first version of it was unsafe.
+        # The same reasoning was written here while the sweep still compared
+        # PATH SETS only, via -printf '%P\n'. An upstream setgid bit on a path
+        # the sweep already expects was invisible: the chmod added u+s on top
+        # and the swept string stayed byte-identical to the expectation, so a
+        # setgid-root-group X server would have passed. Demonstrated with a
+        # staged image at mode 6755. The relaxation rested on a control that
+        # could not see the case it named.
         edo chmod u+s "${IMAGE}"/usr/$(exhost --target)/bin/Xorg
     fi
 
@@ -477,23 +485,35 @@ xlibre-server_src_install() {
     # passed without the sweep having looked at anything.
     [[ -e ${IMAGE}/usr/$(exhost --target)/bin/Xorg ]] \
         || die "no Xorg in the image; the set-id sweep would be vacuous"
-    findout=$(find "${IMAGE}" -type f -perm /6000 -printf '%P\n') \
-        || die "find failed while sweeping the image for set-id bits"
+    # THE EXACT MODE IS ASSERTED, NOT THE PRESENCE OF A BIT, and directories
+    # and world-writable paths are swept too. Both widenings come from this
+    # repository's own precedent in dev-util/claude-desktop, where the reason
+    # is written out: a test for one bit passes a setgid or world-writable
+    # file, and a -type f find cannot see a world-writable directory at all.
+    # That matters more here than there, because in the no-wrapper no-logind
+    # arm the process that dlopen's the module tree under
+    # lib/xorg/modules/${XLIBRE_MODULE_ABI_TAG}/ is setuid root, so a
+    # world-writable or setgid directory anywhere in that tree is local root.
+    findout=$(find "${IMAGE}" \( -type f -o -type d \) \
+        \( -perm /6000 -o -perm -2 \) -printf '%m %y %P\n') \
+        || die "find failed while sweeping the image for set-id and world-writable paths"
     setid=$(LC_ALL=C sort <<< "${findout}")
 
+    # Modes: upstream installs Xorg.wrap r-sr-xr-x, which is 4555, and bindir
+    # Xorg rwxr-xr-x, which the chmod above turns into 4755.
     if option suid-wrapper ; then
-        expected="usr/$(exhost --target)/libexec/Xorg.wrap"
+        expected="4555 f usr/$(exhost --target)/libexec/Xorg.wrap"
     elif option providers:elogind || option providers:systemd-logind ; then
         expected=""
     else
-        expected="usr/$(exhost --target)/bin/Xorg"
+        expected="4755 f usr/$(exhost --target)/bin/Xorg"
     fi
 
     if [[ ${setid} != "${expected}" ]] ; then
-        eerror "set-id files in the image: ${setid:-none}"
+        eerror "set-id or world-writable paths in the image: ${setid:-none}"
         eerror "expected for this option set: ${expected:-none}"
         if [[ -n ${setid} ]] ; then
-            die "unexpected set-id bits; upstream has moved or added a privileged binary"
+            die "unexpected mode, path or world-writable bit; upstream has moved, added or re-permissioned a privileged path"
         fi
         ewarn "the expected set-id bit is missing; Xorg will not start unprivileged"
     fi
