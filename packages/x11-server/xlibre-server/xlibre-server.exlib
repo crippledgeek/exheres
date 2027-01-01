@@ -400,7 +400,33 @@ xlibre-server_src_install() {
     # So the bit is set only for a server with neither: no logind to ask and
     # no wrapper to escalate through, which cannot start without it.
     if ! option suid-wrapper && ! option providers:elogind && ! option providers:systemd-logind ; then
-        edo chmod u+s "${IMAGE}"/usr/$(exhost --target)/bin/Xorg
+        edo chmod u+s,g-s "${IMAGE}"/usr/$(exhost --target)/bin/Xorg
+    fi
+
+    # ONE SWEEP RATHER THAN A TEST ON ONE PATH, because this package installs
+    # Xephyr, Xnest, Xvfb and Xfbdev beside Xorg, and a path-specific check
+    # says nothing about any of them and nothing about a file upstream moves.
+    #
+    # Expected set-id files, by configuration:
+    #   suid-wrapper            upstream's own libexec Xorg.wrap, set-user-id
+    #                           on purpose; bindir/Xorg is a plain script
+    #   no wrapper, no logind   bindir/Xorg, set by the chmod above
+    #   no wrapper, logind      nothing at all, which is the deliberate
+    #                           difference from ::x11 and the case with no
+    #                           enforcement before this
+    local setid expected
+    setid=$(find "${IMAGE}" -type f -perm /6000 -printf '%P\n' | sort)
+    if option suid-wrapper ; then
+        expected=$(printf '%s\n' "usr/$(exhost --target)/libexec/Xorg.wrap")
+    elif option providers:elogind || option providers:systemd-logind ; then
+        expected=""
+    else
+        expected=$(printf '%s\n' "usr/$(exhost --target)/bin/Xorg")
+    fi
+    if [[ ${setid} != "${expected}" ]] ; then
+        eerror "set-id files in the image: ${setid:-none}"
+        eerror "expected for this option set: ${expected:-none}"
+        die "unexpected set-id bits; upstream has moved or added a privileged binary"
     fi
 
     keepdir /etc/X11/
