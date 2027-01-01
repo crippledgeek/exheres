@@ -629,19 +629,19 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	than guards against a bump, and are recorded here as unproved: the setsid
 	path test in src_prepare, the floor on the Exec count, the arm that fires
 	when the entry does not carry exactly one MimeType line, the arm that fires
-	when it stops registering the claude:// scheme, and the pinned directory set
-	for the archive's usr/lib, which is the same predicate as the usr/share one
-	that did fire on its first run.
+	when it stops registering the claude:// scheme, and the allowlist over the
+	archive's usr/lib directories, which is the same predicate as the usr/share
+	one that did fire on its first run.
 
 	A fourth round replaced the sandbox-switch guard, which had been a blocklist
 	of four Chromium switch names. A blocklist over a file somebody else
 	controls can only name what has already been thought of, and four switches
 	walked past it, measured: --disable-seccomp-filter-sandbox,
-	--renderer-cmd-prefix, --gpu-launcher and --browser-subprocess-path, which
-	the last three of which are worse than --no-sandbox because they replace or
-	wrap the subprocess
-	binary outright. It is an allowlist over the Exec tokens now, the same
-	shape as the MIME check, so anything unrecognised stops the build. The real
+	--renderer-cmd-prefix, --gpu-launcher and --browser-subprocess-path. The
+	last three are worse than --no-sandbox, because they replace or wrap the
+	subprocess binary outright. It is an allowlist over the Exec tokens now, the
+	same shape as the MIME check, so anything unrecognised stops the build. The
+	real
 	entry passes, and those four plus --no-sandbox all die.
 
 	A fifth round found the same hole a third time, in the key rather than the
@@ -699,6 +699,18 @@ Verified on one machine, a GTX 1080 on Linux 7.4.0, x86_64:
 	semicolon, so the value is trimmed once and the elements are not. A space
 	after the equals sign passes and a space after a semicolon dies, which is
 	what the parser does.
+
+	A seventh round, narrowed to the sixth's own diff, found that the fix for
+	that had overshot in the other direction. A default-IFS read strips both
+	ends; GLib strips only the leading one, so a value ending in whitespace, or
+	one ending in a semicolon and a space, passed where the parser would have
+	carried the space into the type. The strip is leading-only now, by sed,
+	which reproduces the parser exactly. The same narrow round confirmed the
+	rest of that diff sound: the loop variables are declared and do not leak,
+	die inside a process-substitution loop aborts the build rather than a
+	subshell, dropping edo from the launcher check changed no behaviour while
+	adding a message, and every removal that exact-set equality used to catch is
+	caught by a do-function dying on a missing source.
 
 	The directory pins became allowlists for the same reason. Exact-set
 	equality dies on a removal as well as an addition, and a removal is benign

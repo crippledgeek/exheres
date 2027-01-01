@@ -249,10 +249,13 @@ src_prepare() {
     grep -qxF "exec /usr/$(exhost --target)/bin/setsid --wait --fork ${CLAUDE_DEST}/${PN} \"\$@\"" \
         "${TEMP}"/${PN} \
         || die "the launcher's exec line is not the expected whole line, so either a substitution missed or launcher.sh was changed; the literal here and the file are meant to move together"
-    # Comments excluded: the launcher's own comment block explains both
-    # placeholders at length, so naming one in prose would stop the build.
-    # Not live today only because the current wording happens not to.
-    ! grep -v '^[[:space:]]*#' "${TEMP}"/${PN} | grep -q '@@' \
+    # Every line, comments included. Excluding comments was tried and reverted:
+    # it was added against a false positive nobody has met, the launcher's prose
+    # names no placeholder, and grep -v on a leading # drops any content line
+    # starting with one, such as a shebang or a heredoc body. If a future
+    # comment ever does name a placeholder the build stops loudly on our own
+    # file and the comment gets reworded, which is the cheap direction.
+    ! grep -q '@@' "${TEMP}"/${PN} \
         || die "an unsubstituted placeholder remains in the launcher"
 
     # A syntax check by /bin/sh itself, named explicitly rather than as sh,
@@ -352,7 +355,7 @@ src_install() {
     # Five directories, of which three are installed. doc/ holds a Debian
     # copyright file and lintian/ a Debian override, both packaging artefacts
     # of the .deb rather than application data, and neither belongs on an
-    # Exherbo system. The set is pinned rather than the three we take, so a
+    # Exherbo system. All five are allowed rather than the three we take, so a
     # sixth appearing is a build failure instead of a silent omission. The
     # first run of this assertion caught the expectation being wrong, which is
     # the whole argument for writing it.
@@ -431,7 +434,7 @@ src_install() {
     # build still succeeds, and the desktop-stopping bug returns silently on a
     # startx session. The entry currently has a main Exec and three actions, and
     # the assertion below is deliberately indifferent to how many there are.
-    local entry exec_count bad_exec exec_line exec_token mime mime_value mime_type dbus_line dbus_value
+    local entry exec_count bad_exec exec_line exec_token mime_value mime_type dbus_line dbus_value
     local -a exec_tokens mime_types
     entry="${IMAGE}"/usr/share/applications/com.anthropic.Claude.desktop
     [[ -f ${entry} ]] || die "the desktop entry was not installed"
@@ -518,15 +521,15 @@ src_install() {
     # passes a reorder and dies on anything added.
     [[ $(grep -c '^[[:space:]]*MimeType[[:space:]]*=' "${entry}") -eq 1 ]] \
         || die "the desktop entry does not carry exactly one MimeType line; one is required because the check below reads a single line, and a duplicate key would be resolved by GLib to the last occurrence rather than the one read here"
-    mime=$(grep '^[[:space:]]*MimeType[[:space:]]*=' "${entry}")
-    # Default-IFS read to drop the space the key match tolerates, which is the
-    # same mechanism the Exec loop relies on. Measured against
-    # g_key_file_get_string_list: GLib strips whitespace after the equals sign
-    # but keeps it after a semicolon, so "a/b; c/d" really does yield " c/d" as
-    # an element. The value is trimmed once and the elements are not, which is
-    # what the parser does; a type carrying a leading space is malformed and
-    # dying on it is the point.
-    read -r mime_value <<<"${mime#*=}"
+    # Leading whitespace only, which is precisely what GLib does. Measured
+    # against g_key_file_get_string_list: it chugs the space after the equals
+    # sign and never touches the tail, so "a/b;c/d " yields "c/d " with the
+    # space attached and "a/b;c/d; " yields a bare " " element. A default-IFS
+    # read would have been the obvious way to strip the front, and it was, but
+    # it strips the back too and so passed both of those. That traded one round's
+    # false positive for the next round's false negative in the same guard. A
+    # type carrying whitespace is malformed and dying on it is the point.
+    mime_value=$(sed -n 's/^[[:space:]]*MimeType[[:space:]]*=[[:space:]]*//p' "${entry}")
     IFS=';' read -ra mime_types <<<"${mime_value}"
     for mime_type in "${mime_types[@]}" ; do
         case ${mime_type} in
