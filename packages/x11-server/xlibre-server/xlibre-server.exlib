@@ -112,8 +112,8 @@ XLIBRE_MODULE_ABI_TAG="xlibre-25"
 #
 # 9999 is the sentinel version of the shim this repository carries, chosen so
 # that no real release can ever equal it. That shim installs nothing and
-# depends on this package, so the twenty-seven packages that depend on
-# x11-server/xorg-server still resolve. A bare blocker would catch the shim
+# depends on this package, so the consumers of x11-server/xorg-server still
+# resolve, apart from the drivers this exlib blocks by name below. A bare blocker would catch the shim
 # too and leave gdm, sddm, awesome, i3, light-locker and the drivers
 # uninstallable.
 #
@@ -126,32 +126,50 @@ XLIBRE_MODULE_ABI_TAG="xlibre-25"
 # Without it the conditional setuid handling below is unenforceable, because
 # ::x11's server is setuid root unconditionally and lands at the same path.
 #
-# The driver blockers that follow are the same judgement already made for
-# glamor and xf86-video-modesetting.
+# The driver blockers that follow rest on a DIFFERENT reason from glamor and
+# xf86-video-modesetting. Those two are compiled into this server and would be
+# a straight file collision. These are about the loader.
 #
-# THE MECHANISM, read from hw/xfree86/loader/loadmod.c in 25.1.12 rather than
-# inferred. ::x11's drivers build correctly and they ARE found: stdSubdirs[]
-# tries the ABI-tag directory, then the legacy xlibre-25.0 one, then the EMPTY
-# STRING, so a module installed outside the tag directory is still located.
-# What rejects them is CheckVersion, which logs at X_ERROR and returns FALSE
-# when the module's ABI major differs from the server's, and also when its ABI
-# minor is NEWER than the server's, in both cases unless LoaderIgnoreAbi is
-# set. XLibre's module ABI versions diverge from X.Org's.
+# THE MECHANISM, measured on 1 Jan 2027 rather than inferred. The hazard is
+# NOT refusal. It is silent acceptance.
 #
-# So these drivers are found and refused, not missed. Earlier revisions of
-# this comment said they were built against the wrong server, and then that
-# they were never found. Both were wrong.
+# XLibre 25.1.12, from hw/xfree86/common/xf86Module.h, with
+# legacy-nvidia-padding disabled as it is by default here:
+#     ABI_VIDEODRV_VERSION   28.0   (28.1 only under CONFIG_LEGACY_NVIDIA_PADDING)
+#     ABI_XINPUT_VERSION     26.0
+#     ABI_EXTENSION_VERSION  11.0
+# X.Org xorg-server 26.1.0, which is what ::x11 ships, from the same header at
+# its release tag:
+#     ABI_VIDEODRV_VERSION   28.0
+#     ABI_XINPUT_VERSION     26.0
+#     ABI_EXTENSION_VERSION  11.0
 #
-# ⚠ AND SO WAS A THIRD ATTEMPT, recorded so nobody restores it. There IS a
-# name check for the NVIDIA proprietary DDX at loadmod.c:815, commented
-# "Ignore abi check", and it prints a block of warnings ending "Implicitly
-# ignoring abi mismatch". It is used NOWHERE ELSE: it is never passed to
-# CheckVersion, and LoaderIgnoreAbi is never assigned anywhere in the 25.1.12
-# tree. So upstream claims an exemption its code does not implement, and
-# x11-drivers/nvidia-drivers loading on this machine is an observation whose
-# cause is NOT that carve-out. Most likely its module simply matches the
-# server's ABI. Worth an upstream report; do not state the carve-out as a
-# working mechanism.
+# Identical in every driver-facing class. CheckVersion refuses a module whose
+# ABI major differs, or whose minor is NEWER than the server's. An ::x11
+# driver built against 26.1.0 is neither, so it is found, accepted and loaded.
+#
+# Upstream nonetheless states that the XLibre DDX drivers were forked from
+# X.Org's and adapted to the changes in the XLibre ABI, and that the XLibre
+# drivers must be used to ensure compatibility with the XLibre Xserver. The
+# version numbers collide while the ABI behind them has diverged, so the
+# loader's check gives no protection here and these blockers are the only
+# thing that does.
+#   https://github.com/X11Libre/xserver/wiki/Compatibility-of-XLibre
+#
+# Upstream also states the number is increased at every major release, so the
+# numbers separate at XLibre 26 and the loader starts refusing these itself.
+# Re-measure both headers then. This list covers the window until it does.
+#
+# FOUR EARLIER VERSIONS OF THIS PARAGRAPH WERE WRONG. Recorded so that none of
+# them is restored: that the drivers were built against the wrong server ABI;
+# that they were never found; that upstream exempts NVIDIA by name and that is
+# why it loads; and that upstream claims an exemption its code does not
+# implement. The last was asserted from a grep over a single extracted file
+# and is retracted in full. The NVIDIA handling is real: LoaderIgnoreAbi is
+# assigned in hw/xfree86/loader/loader.c, LoaderShouldIgnoreABI returns
+# is_nvidia_proprietary || LoaderIgnoreAbi, and upstream documents both the
+# IgnoreABI server flag and, from 25.0.0.16, internal autodetection of the
+# proprietary driver. x11-drivers/nvidia-drivers is deliberately not blocked.
 #
 # Listed are the drivers with no XLibre port in this repository, plus
 # virtualization-guest/xf86-video-qxl, which is the same kind of loadable
@@ -190,18 +208,18 @@ DEPENDENCIES="
             description = [ Both install the X server binary, its modules and xorg-server.pc ]
             resolution = uninstall-blocked-before
         ]]
-        !x11-drivers/xf86-input-evdev [[ note = [ No XLibre port here; delete this line when one is added ] ]]
-        !x11-drivers/xf86-input-synaptics [[ note = [ No XLibre port here; delete this line when one is added ] ]]
-        !x11-drivers/xf86-input-wacom [[ note = [ No XLibre port here; delete this line when one is added ] ]]
-        !x11-drivers/xf86-video-amdgpu [[ note = [ No XLibre port here; delete this line when one is added ] ]]
-        !x11-drivers/xf86-video-ati [[ note = [ No XLibre port here; delete this line when one is added ] ]]
-        !x11-drivers/xf86-video-fbturbo [[ note = [ No XLibre port here; delete this line when one is added ] ]]
-        !x11-drivers/xf86-video-intel [[ note = [ No XLibre port here; delete this line when one is added ] ]]
-        !x11-drivers/xf86-video-nouveau [[ note = [ No XLibre port here; delete this line when one is added ] ]]
-        !x11-drivers/xf86-video-virgl [[ note = [ No XLibre port here; delete this line when one is added ] ]]
-        !virtualization-guest/xf86-video-qxl [[ note = [ No XLibre port here; delete this line when one is added ] ]]
-        !x11-drivers/glamor [[ note = [ Glamor is part of the server ] ]]
-        !x11-drivers/xf86-video-modesetting [[ note = [ modesetting is part of the server ] ]]
+        !x11-drivers/xf86-input-evdev [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/xf86-input-synaptics [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/xf86-input-wacom [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/xf86-video-amdgpu [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/xf86-video-ati [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/xf86-video-fbturbo [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/xf86-video-intel [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/xf86-video-nouveau [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/xf86-video-virgl [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !virtualization-guest/xf86-video-qxl [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/glamor [[ description = [ This server installs libglamoregl.so and glamor.h itself ] ]]
+        !x11-drivers/xf86-video-modesetting [[ description = [ This server installs modesetting_drv.so itself ] ]]
         dev-libs/libbsd [[ note = [ libbsd-overlay automagic ] ]]
         dev-libs/libepoxy[>=1.5.4]
         dev-libs/libglvnd [[ note = [ provides libGL ] ]]
@@ -256,13 +274,14 @@ DEPENDENCIES="
 "
 
 # NOTE: xorg-server.exlib suggests the xf86-input-* and xf86-video-* driver sets.
-# They are deliberately NOT suggested here. ::x11's drivers build correctly and
-# are found, because the loader falls back to the unversioned module
-# directory; they are then refused at the ABI version check, as the blocker
-# comment above records. The nine with no XLibre port in this repository are
-# blocked there for that reason. Nothing is lost on a machine driven by
-# x11-drivers/nvidia-drivers, which is observed to load, and modesetting and
-# glamor are part of the server.
+# They are deliberately NOT suggested here. ::x11's drivers build correctly,
+# are found because the loader falls back to the unversioned module
+# directory, and are then ACCEPTED, because the ABI numbers match X.Org's
+# exactly; see the measured pairs in the blocker comment above. The nine
+# ::x11 names with no XLibre port here are blocked there for that reason, as
+# is virtualization-guest/xf86-video-qxl. Nothing is lost on a machine driven
+# by x11-drivers/nvidia-drivers, which upstream handles internally, and
+# modesetting and glamor are part of the server.
 
 xlibre-server_pkg_setup() {
     # Some bundled modules use xf86LoadSubModule to load another module at runtime,
@@ -407,26 +426,57 @@ xlibre-server_src_install() {
     # Xephyr, Xnest, Xvfb and Xfbdev beside Xorg, and a path-specific check
     # says nothing about any of them and nothing about a file upstream moves.
     #
-    # Expected set-id files, by configuration:
-    #   suid-wrapper            upstream's own libexec Xorg.wrap, set-user-id
-    #                           on purpose; bindir/Xorg is a plain script
-    #   no wrapper, no logind   bindir/Xorg, set by the chmod above
-    #   no wrapper, logind      nothing at all, which is the deliberate
-    #                           difference from ::x11 and the case with no
-    #                           enforcement before this
-    local setid expected
-    setid=$(find "${IMAGE}" -type f -perm /6000 -printf '%P\n' | sort)
+    # Expected set-id files, by configuration. Four cases, not three: the
+    # wrapper wins whether or not a logind provider is also selected.
+    #   suid-wrapper                  upstream's own libexec Xorg.wrap,
+    #                                 set-user-id on purpose; bindir/Xorg is
+    #                                 a plain script. From hw/xfree86/meson.build
+    #                                 in 25.1.12: under suid_wrapper the Xorg
+    #                                 binary installs to libexecdir, Xorg.wrap
+    #                                 installs to libexecdir with
+    #                                 install_mode ['r-sr-xr-x', 0, 0], and
+    #                                 Xorg.sh installs to bindir renamed to
+    #                                 Xorg with mode rwxr-xr-x. So bindir/Xorg
+    #                                 exists in every arm and the guard below
+    #                                 is valid in all of them.
+    #   suid-wrapper + logind         the same; the wrapper takes precedence
+    #   no wrapper, no logind         bindir/Xorg, set by the chmod above
+    #   no wrapper, logind            nothing at all, which is the deliberate
+    #                                 difference from ::x11 and the case with
+    #                                 no enforcement before this
+    #
+    # An EXTRA or MOVED set-id file is a privilege regression and dies. A
+    # MISSING one is not, and must not die: it only means Xorg will not start
+    # for an unprivileged user, and dying at this point would leave the machine
+    # with no X server at all, because the blocker has already uninstalled the
+    # previous one. That case warns and the merge proceeds.
+    local setid expected findout
+
+    # find's own status, not sort's. Piping straight into sort took the exit
+    # status from sort, so a find that failed produced an empty result with
+    # status 0, which then matched the empty expectation on a logind build and
+    # passed without the sweep having looked at anything.
+    [[ -e ${IMAGE}/usr/$(exhost --target)/bin/Xorg ]] \
+        || die "no Xorg in the image; the set-id sweep would be vacuous"
+    findout=$(find "${IMAGE}" -type f -perm /6000 -printf '%P\n') \
+        || die "find failed while sweeping the image for set-id bits"
+    setid=$(LC_ALL=C sort <<< "${findout}")
+
     if option suid-wrapper ; then
-        expected=$(printf '%s\n' "usr/$(exhost --target)/libexec/Xorg.wrap")
+        expected="usr/$(exhost --target)/libexec/Xorg.wrap"
     elif option providers:elogind || option providers:systemd-logind ; then
         expected=""
     else
-        expected=$(printf '%s\n' "usr/$(exhost --target)/bin/Xorg")
+        expected="usr/$(exhost --target)/bin/Xorg"
     fi
+
     if [[ ${setid} != "${expected}" ]] ; then
         eerror "set-id files in the image: ${setid:-none}"
         eerror "expected for this option set: ${expected:-none}"
-        die "unexpected set-id bits; upstream has moved or added a privileged binary"
+        if [[ -n ${setid} ]] ; then
+            die "unexpected set-id bits; upstream has moved or added a privileged binary"
+        fi
+        ewarn "the expected set-id bit is missing; Xorg will not start unprivileged"
     fi
 
     keepdir /etc/X11/

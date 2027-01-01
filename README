@@ -101,20 +101,50 @@ x11-server/xlibre-server-25.1.12
 	package, which is why this protection lives in the package and not only
 	in configuration.
 
-	It also blocks ten drivers, the same judgement already made for glamor
-	and xf86-video-modesetting. ::x11's drivers build correctly and are
-	FOUND: XLibre's loader tries the ABI-tag directory, then a legacy one,
-	then the unversioned directory, so a module installed outside the tag
-	directory is still located. They are then refused at the ABI version
-	check, because XLibre's module ABI versions diverge from X.Org's and a
-	mismatch in the ABI major, or an ABI minor newer than the server's, is
-	an error rather than a warning. Read from
-	hw/xfree86/loader/loadmod.c in 25.1.12.
+	It also blocks twelve packages, for two different reasons.
 
-	x11-drivers/nvidia-drivers is observed to load. Upstream has a name
-	check for it commented "Ignore abi check", but that flag is only used
-	to print warnings and is never passed to the version check, so the
-	cause is not established and should not be stated as one.
+	glamor and xf86-video-modesetting are compiled into this server, so a
+	separate package installing them is a plain file collision:
+	xlibre-server ships libglamoregl.so, glamor.h and modesetting_drv.so
+	itself.
+
+	The other ten are a loader problem, and the hazard is the opposite of
+	what it looks like. Measured on 1 Jan 2027. XLibre 25.1.12, with
+	legacy-nvidia-padding disabled as it is by default here, advertises
+	videodrv ABI 28.0, xinput 26.0 and extension 11.0. X.Org xorg-server
+	26.1.0, the version ::x11 ships, advertises videodrv 28.0, xinput 26.0
+	and extension 11.0. Identical in every driver-facing class.
+
+	CheckVersion in hw/xfree86/loader/loadmod.c refuses a module whose ABI
+	major differs, or whose minor is newer than the server's. An ::x11
+	driver built against 26.1.0 is neither, so it is found, ACCEPTED and
+	loaded. Upstream nonetheless states that the XLibre drivers were forked
+	from X.Org's and adapted to the changes in the XLibre ABI, and that the
+	XLibre drivers must always be used with the XLibre Xserver. The version
+	numbers collide while the ABI behind them has diverged, so the loader's
+	check gives no protection here and these blockers are the only thing
+	that does.
+
+	  https://github.com/X11Libre/xserver/wiki/Compatibility-of-XLibre
+
+	Upstream also states the number rises with every major release, so the
+	numbers separate at XLibre 26 and the loader begins refusing these by
+	itself. Re-measure both headers then.
+
+	Four earlier versions of this section were wrong, recorded so that none
+	of them is restored: that the drivers were built against the wrong
+	server ABI; that they were never found; that upstream exempts NVIDIA by
+	name and that is why it loads; and that upstream claims an exemption
+	its code does not implement. The last was asserted from a grep over a
+	single extracted file and is retracted in full.
+
+	x11-drivers/nvidia-drivers is deliberately not blocked, and its loading
+	is accounted for. LoaderIgnoreAbi is assigned in
+	hw/xfree86/loader/loader.c, LoaderShouldIgnoreABI returns
+	is_nvidia_proprietary || LoaderIgnoreAbi, ABI_NVIDIA_VERSION is padded
+	at 25.2 for drivers built against the older X.Org ABI, and upstream
+	documents both the IgnoreABI server flag and, from 25.0.0.16,
+	autodetection of the proprietary driver handled internally.
 
 	Blocked are the nine ::x11 drivers with no XLibre port here,
 	x11-drivers/xf86-input-evdev, xf86-input-synaptics, xf86-input-wacom,
@@ -163,10 +193,10 @@ x11-server/xlibre-server-25.1.12
 	be installed. No option is exposed to get it back.
 
 	The xf86-* driver suggestions carried by xorg-server.exlib are
-	deliberately absent. ::x11's drivers build correctly and are found,
-	because the loader falls back to the unversioned module directory; they
-	are then refused at the ABI version check. The nine with no XLibre port
-	here are blocked for that reason.
+	deliberately absent. ::x11's drivers build correctly, are found because
+	the loader falls back to the unversioned module directory, and are then
+	accepted, because the ABI numbers match X.Org's exactly. The nine with
+	no XLibre port here are blocked for that reason.
 
 
 x11-server/xorg-server-9999
@@ -177,8 +207,8 @@ x11-server/xorg-server-9999
 
 	It exists because paludis only compares packages of the same name.
 	Twenty-eight packages across arbor and the x11, desktop, gnome, kde,
-	virtualization and xfce repositories name xorg-server and twenty-seven
-	of them depend on it, so without this none of sys-auth/sddm,
+	virtualization and xfce repositories name xorg-server, so without this
+	none of sys-auth/sddm,
 	gnome-desktop/gdm, kde/plasma-desktop, x11-wm/awesome, x11-wm/i3,
 	x11-apps/light-locker, sys-apps/xorg-launch-helper or
 	x11-server/xwayland can be installed beside XLibre. This repository's
@@ -186,9 +216,15 @@ x11-server/xorg-server-9999
 	directly, through exlibs/xlibre-driver.exlib.
 
 	It does NOT rescue the ten drivers xlibre-server blocks, which includes
-	virtualization-guest/xf86-video-qxl. Those are refused deliberately,
-	because they would install and then be refused at the ABI version
-	check, which leaves a driver present and unusable.
+	virtualization-guest/xf86-video-qxl. Those are blocked deliberately,
+	because they would install and then be LOADED, the ABI numbers matching
+	X.Org's while the ABI behind them has diverged.
+
+	For the nine driver names this repository does port, the shim changes
+	"cannot install" into "installs and is then loaded". Version order is
+	what keeps ::x11's copy out, backed on this machine by the user-side
+	x11-drivers/* mask; neither is a guarantee, since this repository ships
+	the same names and cannot block them.
 
 	It forwards two options to xlibre-server, dri2 and xephyr. Those are
 	the only option names any consumer constrains anywhere in the tree:
@@ -607,12 +643,26 @@ why the unmasks here are required rather than optional.
 
 There are two reasons, and running them together overstates the first.
 
-Nine of the driver ports carry the same package names as ::x11's at higher
-versions, and the shim outranks every numeric xorg-server. Those are selected
-by an ordinary resolve on any machine that syncs this repository, so without
-the mask, syncing for dev-util/claude-code-bin would be enough to replace a
-working X server with a package that installs nothing, or a working driver
-with one the server refuses.
+Nine of the driver ports carry the same package names as ::x11's, at versions
+that sort higher. Measured 1 Jan 2027, best non-scm version in each repository:
+
+	package                ::x11        here
+	xf86-input-joystick    1.6.3-r1     25.0.0
+	xf86-input-libinput    1.5.0        25.0.2
+	xf86-input-vmmouse     13.2.1       25.0.0
+	xf86-input-void        1.4.3        25.0.0
+	xf86-video-cirrus      1.6.0        25.0.0
+	xf86-video-dummy       0.4.1        25.0.0
+	xf86-video-fbdev       0.5.1        25.0.0
+	xf86-video-v4l         0.3.0        25.0.1
+	xf86-video-vesa        2.5.0        25.0.0
+
+Re-derive the table after a sync; it is a snapshot, not an invariant. The shim
+likewise outranks every numeric xorg-server. All ten are selected by an
+ordinary resolve on any machine that syncs this repository, so without the mask
+the next complete or world resolve after a sync would be enough to replace a
+working X server with a package that installs nothing, or a working driver with
+one built for a different ABI behind matching version numbers.
 
 The other twenty-six ports shadow nothing and are reached only by name. They
 are masked, along with xlibre-server itself, because every port depends on
