@@ -1,0 +1,112 @@
+# Copyright 2027 Mattias Carlsson <19933050+crippledgeek@users.noreply.github.com>
+# Distributed under the terms of the GNU General Public License v2
+
+SUMMARY="Compatibility shim satisfying x11-server/xorg-server on an XLibre system"
+DESCRIPTION="
+Installs nothing. Satisfies specs naming x11-server/xorg-server by depending
+on x11-server/xlibre-server.
+"
+
+LICENCES="X11"
+SLOT="0"
+PLATFORMS="~amd64"
+
+# THIS IS A LOCAL WORKAROUND, NOT THE RIGHT FIX.
+#
+# The right fix is a virtual. Exherbo's documented mechanism for one feature
+# with several providers is a contentless virtual package plus a providers
+# suboption group, and exheres-0 has no PROVIDE and no old-style virtuals, so
+# nothing else lets one package answer to another's name. A virtual would have
+# to live at a new name and ::x11's xorg-server would have to become a
+# provider of it, which is not ours to do. Virtuals need an announcement on
+# the development mailing list 48 hours before pushing and no approval, so
+# that route is open; see the README.
+#
+# Alternatives are the documented answer to two packages installing the same
+# paths, and they do not help here either, because every provider has to
+# register and ::x11's xorg-server does not.
+#
+# Until one of those happens, this package satisfies the specs by name.
+
+# THE VERSION IS A SENTINEL, deliberately not tracking anything.
+#
+# It was 25.1.12, tracking xlibre-server. That is unsafe: both version series
+# are year-based, XLibre is at 25.1.x and ::x11's xorg-server at 26.1.0, so
+# the day XLibre releases a 26.1.0 the exclusion window in
+# xlibre-server.exlib would become exactly 26.1.0 and stop blocking the real
+# server, silently.
+#
+# 9999 will not collide with an X.Org release. It is a conventional live
+# sentinel in Gentoo-derived repositories, so a third repository could ship an
+# xorg-server-9999 that this package would be version-equal to and therefore
+# not blocked; the unqualified user mask plus the ::crippledgeek unmask is what
+# covers that, not the version.
+#
+# It never needs a VERSION bump, so
+# the bounds in xlibre-server.exlib cannot fall out of step with it. It may
+# still take a revision, which is why those bounds are [<9999|>9999-r999]
+# rather than [>9999]: a bare upper bound would catch 9999-r1 and, under
+# resolution = uninstall-blocked-before, remove the installed shim and every
+# consumer's provider in one resolve.
+#
+# Not scm, which is Exherbo's usual way of versioning something that tracks
+# nothing. scm sorts above every numeric version, so >scm matches nothing and
+# the blocker could not exclude a future ::x11 scm xorg-server at all, and such
+# an scm would be version-equal to this package and therefore unblocked. A
+# numeric sentinel keeps the upper bound meaningful: >9999-r999 does catch an
+# ::x11 scm, and the mask pair stops it being selected.
+#
+# The floors this has to clear are satisfied trivially:
+# x11-apps/xkeyboard-config blocks [<21.1.18-r1], which already subsumes the
+# highest dependency floor in the tree, x11-server/xwayland's [>=1.20.10-r1].
+#
+# The cost of a sentinel is the mirror of that: it clears every floor and
+# fails every CEILING. No consumer constrains an upper bound today. If one
+# ever appears, say [<27] after an ABI break, this package silently stops
+# satisfying it, and the survey below is the check that would find it.
+#
+# Because it outranks every real xorg-server everywhere, not only here, this
+# package is masked by metadata/repository_mask.conf under the token xlibre.
+# A machine that syncs this repository for something unrelated must not have
+# its X server replaced by a package that installs nothing.
+
+# Survey of every spec naming this package in the synced tree, 1 Jan 2027.
+# Re-run after a sync with:
+#   grep -rh 'x11-server/xorg-server' --include='*.exheres-0' --include='*.exlib' \
+#       /var/db/paludis/repositories ~/src/exheres
+# The clone path matters: this repository's own thirty-five driver ports reach
+# xlibre-server through exlibs/xlibre-driver.exlib and name neither server
+# directly, so a survey of the synced repositories alone says nothing about
+# them.
+# Twenty-eight packages name it. Twenty-seven depend on it and
+# x11-apps/xkeyboard-config blocks it. Only two option names appear anywhere:
+# dri2, in x11-drivers/xf86-video-intel, and xephyr, in x11-wm/awesome and
+# x11-wm/i3. Every other spec constrains the version alone.
+MYOPTIONS="
+    dri2   [[ description = [ Require dri2 on x11-server/xlibre-server ] note = [ Unreachable while xlibre-server blocks xf86-video-intel, its only consumer ] ]]
+    xephyr [[ description = [ Require xephyr on x11-server/xlibre-server ] ]]
+"
+
+# The options are forwarded ONE WAY: enabled here requires enabled there, and
+# left off they constrain nothing. The two-way = form was tried and rejected,
+# because it also drags xlibre-server down to this package's defaults and a
+# resolve planned to rebuild a working X server without DRI2. No spec in the
+# tree asks for the negative form of either option.
+#
+# The floor is on xlibre-server, not on this package. Nothing in the survey
+# above bears on it, because the sentinel clears every floor there. Bump it
+# only when a consumer needs behaviour that a newer XLibre provides.
+#
+# build+run rather than run states that the promise holds at both times. A
+# consumer's build-time spec is satisfied by this package being installed, so
+# run alone would also work; this is intent, not necessity.
+#
+# There are deliberately no DOWNLOADS and no phase functions. That is what
+# makes the package install nothing, structurally rather than by assertion:
+# there is no instruction here that could put a file in the image. Adding a
+# phase, in particular one that references WORK, would end that property and
+# would also meet a WORK directory that is never created.
+DEPENDENCIES="
+    build+run:
+        x11-server/xlibre-server:0[>=25.1.12][dri2?][xephyr?]
+"

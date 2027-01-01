@@ -99,6 +99,81 @@ RESTRICT="test"
 # module directory has to carry the tag, or it names a file that is not there.
 XLIBRE_MODULE_ABI_TAG="xlibre-25"
 
+# THE SHIM AND THE BLOCKER BELOW ARE A LOCAL WORKAROUND. The right fix is a
+# virtual that both this package and ::x11's xorg-server provide, which needs
+# ::x11 to take part; see the README. Exherbo's documented answer to two
+# packages installing the same paths is alternatives, which does not help
+# unilaterally because every provider has to register and ::x11's does not.
+#
+# The blocker excludes every VERSION of x11-server/xorg-server except 9999,
+# from any repository. A ::repository qualifier is refused inside
+# DEPENDENCIES, so only the mask and unmask pair distinguishes providers; the
+# version is all this blocker can see.
+#
+# 9999 is the sentinel version of the shim this repository carries, chosen so
+# that no real release can ever equal it. That shim installs nothing and
+# depends on this package, so the twenty-seven packages that depend on
+# x11-server/xorg-server still resolve. A bare blocker would catch the shim
+# too and leave gdm, sddm, awesome, i3, light-locker and the drivers
+# uninstallable.
+#
+# The bounds are necessary. A real xorg-server and this package carry
+# DIFFERENT names, so paludis will plan both, and they then collide over the
+# X server binary, its modules and xorg-server.pc. resolution =
+# uninstall-blocked-before is the part a user mask cannot do: a mask never
+# disturbs an already installed package.
+#
+# Without it the conditional setuid handling below is unenforceable, because
+# ::x11's server is setuid root unconditionally and lands at the same path.
+#
+# The driver blockers that follow are the same judgement already made for
+# glamor and xf86-video-modesetting.
+#
+# THE MECHANISM, read from hw/xfree86/loader/loadmod.c in 25.1.12 rather than
+# inferred. ::x11's drivers build correctly and they ARE found: stdSubdirs[]
+# tries the ABI-tag directory, then the legacy xlibre-25.0 one, then the EMPTY
+# STRING, so a module installed outside the tag directory is still located.
+# What rejects them is CheckVersion, which logs at X_ERROR and returns FALSE
+# when the module's ABI major differs from the server's, and also when its ABI
+# minor is NEWER than the server's, in both cases unless LoaderIgnoreAbi is
+# set. XLibre's module ABI versions diverge from X.Org's.
+#
+# So these drivers are found and refused, not missed. Earlier revisions of
+# this comment said they were built against the wrong server, and then that
+# they were never found. Both were wrong.
+#
+# ⚠ AND SO WAS A THIRD ATTEMPT, recorded so nobody restores it. There IS a
+# name check for the NVIDIA proprietary DDX at loadmod.c:815, commented
+# "Ignore abi check", and it prints a block of warnings ending "Implicitly
+# ignoring abi mismatch". It is used NOWHERE ELSE: it is never passed to
+# CheckVersion, and LoaderIgnoreAbi is never assigned anywhere in the 25.1.12
+# tree. So upstream claims an exemption its code does not implement, and
+# x11-drivers/nvidia-drivers loading on this machine is an observation whose
+# cause is NOT that carve-out. Most likely its module simply matches the
+# server's ABI. Worth an upstream report; do not state the carve-out as a
+# working mechanism.
+#
+# Listed are the drivers with no XLibre port in this repository, plus
+# virtualization-guest/xf86-video-qxl, which is the same kind of loadable
+# xfree86 driver and is only outside x11-drivers by category. The ported
+# drivers are not listed: they are shipped here at XLibre versions. On this
+# repository alone they win by version comparison only, which the series
+# overlap defeats, so the machine also masks the whole x11-drivers category
+# and unmasks ::crippledgeek; see the README.
+#
+# They are named rather than version-bounded because the series overlap,
+# ::x11's xf86-video-amdgpu is already 25.0.0-r2, and scm sorts above every
+# numeric version, so no numeric bound catches either case.
+#
+# Porting one means deleting its line here in the same commit. For amdgpu the
+# port must also exceed 25.0.0-r2, or deleting the blocker hands selection
+# straight back to ::x11.
+#
+# Re-check the list against the tree after a sync with:
+#   ls /var/db/paludis/repositories/x11/packages/x11-drivers
+# against
+#   ls packages/x11-drivers
+# Last checked 1 Jan 2027: eighteen in ::x11, nine of them ported here.
 DEPENDENCIES="
     build:
         x11-proto/xorgproto[>=2026.1]
@@ -111,10 +186,20 @@ DEPENDENCIES="
         xephyr? ( x11-libs/libXv[>=1.0.5] )
         xfbdev? ( x11-libs/libXv[>=1.0.5] [[ note = [ kdrive servers share the Xv path ] ]] )
     build+run:
-        !x11-server/xorg-server [[
+        !x11-server/xorg-server[<9999|>9999-r999] [[
             description = [ Both install the X server binary, its modules and xorg-server.pc ]
             resolution = uninstall-blocked-before
         ]]
+        !x11-drivers/xf86-input-evdev [[ note = [ No XLibre port here; delete this line when one is added ] ]]
+        !x11-drivers/xf86-input-synaptics [[ note = [ No XLibre port here; delete this line when one is added ] ]]
+        !x11-drivers/xf86-input-wacom [[ note = [ No XLibre port here; delete this line when one is added ] ]]
+        !x11-drivers/xf86-video-amdgpu [[ note = [ No XLibre port here; delete this line when one is added ] ]]
+        !x11-drivers/xf86-video-ati [[ note = [ No XLibre port here; delete this line when one is added ] ]]
+        !x11-drivers/xf86-video-fbturbo [[ note = [ No XLibre port here; delete this line when one is added ] ]]
+        !x11-drivers/xf86-video-intel [[ note = [ No XLibre port here; delete this line when one is added ] ]]
+        !x11-drivers/xf86-video-nouveau [[ note = [ No XLibre port here; delete this line when one is added ] ]]
+        !x11-drivers/xf86-video-virgl [[ note = [ No XLibre port here; delete this line when one is added ] ]]
+        !virtualization-guest/xf86-video-qxl [[ note = [ No XLibre port here; delete this line when one is added ] ]]
         !x11-drivers/glamor [[ note = [ Glamor is part of the server ] ]]
         !x11-drivers/xf86-video-modesetting [[ note = [ modesetting is part of the server ] ]]
         dev-libs/libbsd [[ note = [ libbsd-overlay automagic ] ]]
@@ -171,10 +256,13 @@ DEPENDENCIES="
 "
 
 # NOTE: xorg-server.exlib suggests the xf86-input-* and xf86-video-* driver sets.
-# They are deliberately NOT suggested here: XLibre renames the driver ABI to
-# xlibre-input-* / xlibre-video-*, so Exherbo's xf86-* packages are built against
-# the wrong server ABI and will not load. Nothing is lost on a machine driven by
-# x11-drivers/nvidia-drivers, since modesetting and glamor are part of the server.
+# They are deliberately NOT suggested here. ::x11's drivers build correctly and
+# are found, because the loader falls back to the unversioned module
+# directory; they are then refused at the ABI version check, as the blocker
+# comment above records. The nine with no XLibre port in this repository are
+# blocked there for that reason. Nothing is lost on a machine driven by
+# x11-drivers/nvidia-drivers, which is observed to load, and modesetting and
+# glamor are part of the server.
 
 xlibre-server_pkg_setup() {
     # Some bundled modules use xf86LoadSubModule to load another module at runtime,
