@@ -33,24 +33,33 @@
 # match what is actually here.
 
 #
-# WHY THE SERVER IS A HARD DEPENDENCY, AND THE UPSTREAM BUG BEHIND IT.
+# WHY THE SERVER IS A HARD DEPENDENCY.
 # ::x11's driver packages declare a dependency on x11-server/xorg-server. That
 # server cannot be installed alongside x11-server/xlibre-server, because both
-# install Xorg, X, Xvfb and gtf into the same exec prefix and neither registers
-# alternatives for them. On a system running XLibre the declared dependency
-# therefore makes every driver in ::x11 uninstallable, and without an input
-# driver the server enumerates keyboards and mice through udev and then
-# discards them with 'No input driver specified, ignoring this device'.
+# install the X server binary, its modules and xorg-server.pc, and neither
+# registers alternatives for the server binary itself. (xlibre-server does
+# register an alternative, for libglx.so under the opengl provider, but not for
+# the server or its modules.)
+#
+# Until this repository carried a shim, that declared dependency made every
+# driver in ::x11 unresolvable on an XLibre machine. x11-server/xorg-server-9999
+# now satisfies it, so they resolve and install.
+#
+# They are NOT thereby usable, and the distinction matters. XLibre 25.1.12
+# advertises the same module ABI numbers as X.Org 26.1.0 while upstream states
+# the driver ABI itself has diverged, so the loader ACCEPTS an X.org driver
+# rather than refusing it. The nine ::x11 names with no port here, plus
+# virtualization-guest/xf86-video-qxl, are therefore
+# blocked by name in xlibre-server.exlib, which carries the measured numbers.
+# Blocking an input driver with no port in place is how a machine ends up with
+# the server enumerating keyboards and mice through udev and then discarding
+# them with 'No input driver specified, ignoring this device', so check the
+# input side before migrating. The whole design is in the README.
 #
 # xlibre-server installs xorg-server.pc and xorg-server.m4, so the build finds
 # the server SDK by pkg-config exactly as it would with xorg-server. The
 # drivers check for a module named xorg-server, not xlibre-server: XLibre keeps
 # the X.org pkg-config and macro names deliberately.
-#
-# This exlib is a local workaround for a packaging problem that belongs
-# upstream. The correct fix is a virtual/xorg-server that both servers provide,
-# with the driver packages in ::x11 depending on the virtual instead of on
-# xorg-server by name.
 
 require autotools [ supported_autoconf=[ 2.7 2.5 ] supported_automake=[ 1.20 1.16 ] ]
 

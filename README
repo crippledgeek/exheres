@@ -79,12 +79,110 @@ x11-server/xlibre-server-25.1.12
 	The XLibre X server. The exlib is adapted from xorg-server.exlib in
 	::x11, not from the Gentoo overlay.
 
-	It blocks x11-server/xorg-server, because both install the server
-	binary, its modules and xorg-server.pc. Nineteen packages in ::x11
-	name xorg-server as a dependency: every xf86-input-* and xf86-video-*
-	driver, and x11-server/xwayland. None of them can be installed
-	alongside this. A dummy xorg-server package to satisfy them is not
-	written.
+	It installs the server binary, its modules and xorg-server.pc, the
+	same files as a real x11-server/xorg-server such as ::x11's. In ::x11
+	twenty packages name xorg-server: the eighteen xf86-input-* and
+	xf86-video-* drivers, x11-server/xwayland, and x11-apps/xkeyboard-
+	config, which blocks versions below 21.1.18-r1 rather than depending on
+	it. Twenty-eight name it across every synced repository. This
+	repository carries a shim xorg-server that satisfies those specs; see
+	its entry below.
+
+	It blocks x11-server/xorg-server by version range, excluding every
+	version except the sentinel 9999 and its revisions. The two packages carry
+	DIFFERENT names, so paludis will plan both and they then collide over
+	the server binary, its modules and xorg-server.pc. A bare blocker would
+	catch the shim as well and leave every consumer uninstallable, which is
+	why the range is bounded rather than absent.
+
+	The blocker carries resolution = uninstall-blocked-before, so a machine
+	that already has a real xorg-server merged has it removed first. A user
+	mask cannot do that, because a mask never disturbs an installed
+	package, which is why this protection lives in the package and not only
+	in configuration.
+
+	It also blocks twelve packages, for two different reasons.
+
+	glamor and xf86-video-modesetting are compiled into this server, so a
+	separate package installing them is a plain file collision:
+	xlibre-server ships libglamoregl.so, glamor.h and modesetting_drv.so
+	itself.
+
+	The other ten are a loader problem, and the hazard is the opposite of
+	what it looks like. Measured on 1 Jan 2027. XLibre 25.1.12, with
+	legacy-nvidia-padding disabled as it is by default here, advertises
+	videodrv ABI 28.0, xinput 26.0 and extension 11.0. X.Org xorg-server
+	26.1.0, the version ::x11 ships, advertises videodrv 28.0, xinput 26.0
+	and extension 11.0. Identical in every driver-facing class.
+
+	CheckVersion in hw/xfree86/loader/loadmod.c refuses a module whose ABI
+	major differs, or whose minor is newer than the server's. An ::x11
+	driver built against 26.1.0 is neither, so it is found, ACCEPTED and
+	loaded. Upstream nonetheless states that the XLibre drivers were forked
+	from X.Org's and adapted to the changes in the XLibre ABI, and that the
+	XLibre drivers must always be used with the XLibre Xserver. The version
+	numbers collide while the ABI behind them has diverged, so the loader's
+	check gives no protection here and these blockers are the only thing
+	that does.
+
+	  https://github.com/X11Libre/xserver/wiki/Compatibility-of-XLibre
+
+	Upstream also states the number rises with every major release, so the
+	numbers separate at XLibre 26 and the loader begins refusing these by
+	itself. Re-measure both headers then.
+
+	Four earlier versions of this section were wrong, recorded so that none
+	is restored. One, that the drivers were built against the wrong server
+	ABI. Two, that they were never found. Three, that the server refuses
+	them at the ABI version check, when the numbers are identical and it
+	accepts them. Four, a pass that RETRACTED the NVIDIA finding below;
+	that retraction was itself the error and the finding stands. This is
+	the only copy of this record; the exlib points here rather than
+	repeating it.
+
+	x11-drivers/nvidia-drivers is deliberately not blocked, and its
+	loading is NOT explained by the NVIDIA code path. Measured in the
+	25.1.12 tree. is_nvidia_proprietary is set by name at
+	hw/xfree86/loader/loadmod.c:815 and has exactly three readers: the
+	warning block at loadmod.c:832; LoaderShouldIgnoreABI at loader.c:172,
+	which is exported _X_DEPRECATED for the driver itself to call and has
+	no in-tree caller; and one inside CONFIG_LEGACY_NVIDIA_PADDING, which
+	is dead here because this package disables that option by default.
+
+	CheckVersion gates on LoaderIgnoreAbi alone, and LoaderIgnoreAbi is
+	set only by LoaderSetIgnoreAbi, whose callers are the IgnoreABI server
+	flag and -ignoreABI. The name detection therefore never reaches the
+	load decision, while the server still logs that it is implicitly
+	ignoring the ABI mismatch for the NVIDIA driver. The log overstates
+	what the code does. ABI_NVIDIA_VERSION is a fixed constant and not a
+	padding; the padding is the videodrv version moving 28.0 to 28.1 under
+	that same disabled option.
+
+	So the likely reason nvidia_drv.so loads here is the ordinary one,
+	that it declares videodrv 28.0 and matches, exactly like the ten
+	blocked ::x11 drivers.
+
+	Blocked are the nine ::x11 drivers with no XLibre port here,
+	x11-drivers/xf86-input-evdev, xf86-input-synaptics, xf86-input-wacom,
+	xf86-video-amdgpu, xf86-video-ati, xf86-video-fbturbo,
+	xf86-video-intel, xf86-video-nouveau and xf86-video-virgl, plus
+	virtualization-guest/xf86-video-qxl, which is the same kind of
+	loadable driver and is only outside x11-drivers by category.
+
+	The other nine of ::x11's eighteen are ported here at XLibre versions
+	and are not blocked. Porting one of the nine means deleting its blocker
+	in the same commit; for amdgpu the port must also exceed 25.0.0-r2, or
+	deleting the blocker hands selection straight back to ::x11.
+
+	They are named rather than version-bounded because the series overlap,
+	::x11's xf86-video-amdgpu is already 25.0.0-r2, and scm sorts above
+	every numeric version, so no numeric bound catches either case.
+
+	The blockers carry no resolution annotation, unlike the xorg-server
+	one, so paludis is never told to remove anything for them. Whether a
+	machine with one of the ten already merged then gets a refused resolve
+	or something else is NOT established; see Requirements. Uninstall them
+	by hand first either way.
 
 	::x11's xorg-server is installed setuid root unconditionally. This
 	is not. The bit is set only when neither a logind provider nor
@@ -112,9 +210,85 @@ x11-server/xlibre-server-25.1.12
 	be installed. No option is exposed to get it back.
 
 	The xf86-* driver suggestions carried by xorg-server.exlib are
-	deliberately absent. XLibre renames the driver ABI, so the xf86-*
-	packages in ::x11 are built against the wrong server and will not
-	load.
+	deliberately absent. ::x11's drivers build correctly, are found because
+	the loader falls back to the unversioned module directory, and are then
+	accepted, because the ABI numbers match X.Org's exactly. The nine with
+	no XLibre port here are blocked for that reason.
+
+
+x11-server/xorg-server-9999
+
+	A shim. It installs nothing and depends on x11-server/xlibre-server,
+	so that packages naming x11-server/xorg-server resolve on an XLibre
+	system.
+
+	It exists because paludis only compares packages of the same name.
+	Twenty-eight packages across arbor and the x11, desktop, gnome, kde,
+	virtualization and xfce repositories name xorg-server, so without this
+	none of sys-auth/sddm,
+	gnome-desktop/gdm, kde/plasma-desktop, x11-wm/awesome, x11-wm/i3,
+	x11-apps/light-locker, sys-apps/xorg-launch-helper or
+	x11-server/xwayland can be installed beside XLibre. This repository's
+	own driver ports do not need it: they depend on x11-server/xlibre-server
+	directly, through exlibs/xlibre-driver.exlib.
+
+	It does NOT rescue the ten drivers xlibre-server blocks, which includes
+	virtualization-guest/xf86-video-qxl. Those are blocked deliberately,
+	because they would install and then be LOADED, the ABI numbers matching
+	X.Org's while the ABI behind them has diverged.
+
+	For the nine driver names this repository does port, the shim changes
+	"cannot install" into "installs and is then loaded". Version order is
+	what keeps ::x11's copy out, backed on this machine by the user-side
+	x11-drivers/* mask; neither is a guarantee, since this repository ships
+	the same names and cannot block them.
+
+	It forwards ONE option to xlibre-server, xephyr. dri2 is deliberately
+	not declared: ::x11's xf86-video-intel spells its requirement
+	[dri2(+)], and (+) treats an option as enabled on a package that does
+	not declare it at all, so declaring it here would REMOVE that automatic
+	satisfaction rather than provide it.
+
+	Two option names appear on any spec against this package anywhere in
+	the tree: dri2, in x11-drivers/xf86-video-intel, and xephyr, in
+	x11-wm/awesome and x11-wm/i3. Every other spec constrains the version
+	alone. THE DEPENDENCY GROUP IS THE LOAD-BEARING PART: both xephyr specs
+	sit in the test: group, not in build, build+run or run, so they bite
+	only under a test-enabled resolve. xf86-video-intel's dri2 spec is
+	build+run and is therefore the only option constraint that could fire
+	in an ordinary resolve; it is both the one that satisfies itself
+	through (+) and one this repository blocks by name.
+
+	The forwarding is one-way, [xephyr?], so an option enabled here
+	requires it on xlibre-server and an option left off constrains nothing.
+	The two-way form was tried and is wrong: it also drags the real server
+	down to this package's defaults, so a shim with the option off demanded
+	that a working xlibre-server be rebuilt without it. Nothing in the tree
+	asks for the negative form, so the gap is unreachable.
+
+	The version is 9999, a sentinel that deliberately tracks nothing. It
+	was 25.1.12, tracking xlibre-server, and that is unsafe: both version
+	series are year-based, so the day XLibre releases a 26.1.0 the
+	exclusion window in xlibre-server would become exactly 26.1.0 and stop
+	blocking the real server, silently. A sentinel cannot collide with a
+	real release, wins selection against ::x11 outright the way this
+	repository's XLibre driver ports already do, and never needs bumping,
+	so the bounds cannot fall out of step with it. It does not stop
+	another repository shipping a sentinel of its own; the unqualified
+	mask plus the ::crippledgeek unmask is what covers that, not the
+	version. The floors it must clear
+	are met trivially: x11-apps/xkeyboard-config blocks below 21.1.18-r1,
+	which already subsumes the highest dependency floor in the tree,
+	x11-server/xwayland's 1.20.10-r1.
+
+	The package installs no files at all. Verified by installing it: cave
+	contents returns nothing, and /usr/$(exhost --target)/bin/Xorg stays
+	owned by x11-server/xlibre-server.
+
+	Installing this does not make the xf86-* drivers in ::x11 usable. The
+	shim satisfies a dependency spec, not an ABI. What the loader actually
+	does with such a driver is in the blocker section above: it accepts
+	it, because the version numbers match.
 
 
 net-im/discord-bin-1.0.177
@@ -474,6 +648,226 @@ Requirements
 
 mesa pulls dev-python/Mako and dev-python/PyYAML, so the ::python
 repository is needed as well.
+
+x11-server/xlibre-server and the x11-server/xorg-server shim need every
+real xorg-server masked. Two files, which go together. In
+/etc/paludis/package_mask.conf.d/xorg-server.conf:
+
+	x11-server/xorg-server
+
+and in /etc/paludis/package_unmask.conf.d/xorg-server.conf:
+
+	x11-server/xorg-server::crippledgeek
+
+The mask is deliberately unqualified and the unmask names the single
+acceptable provider, so any other repository that ever ships this package is
+excluded without anybody having to notice it appeared.
+
+THE WHOLE XLIBRE SET IS MASKED BY THE REPOSITORY ITSELF, in
+metadata/repository_mask.conf under the token xlibre: the shim,
+x11-server/xlibre-server, and the thirty-five x11-drivers ports. That mask is
+why the unmasks here are required rather than optional.
+
+There are two reasons, and running them together overstates the first.
+
+Nine of the driver ports carry the same package names as ::x11's, at versions
+that sort higher. Measured 1 Jan 2027, best non-scm version in each repository:
+
+	package                ::x11        here
+	xf86-input-joystick    1.6.3-r1     25.0.0
+	xf86-input-libinput    1.5.0        25.0.2
+	xf86-input-vmmouse     13.2.1       25.0.0
+	xf86-input-void        1.4.3        25.0.0
+	xf86-video-cirrus      1.6.0        25.0.0
+	xf86-video-dummy       0.4.1        25.0.0
+	xf86-video-fbdev       0.5.1        25.0.0
+	xf86-video-v4l         0.3.0        25.0.1
+	xf86-video-vesa        2.5.0        25.0.0
+
+Re-derive the table after a sync; it is a snapshot, not an invariant. The shim
+likewise outranks every numeric xorg-server. All ten are selected by an
+ordinary resolve on any machine that syncs this repository, so without the mask
+the next complete or world resolve after a sync would be enough to replace a
+working X server with a package that installs nothing, or a working driver with
+one built for a different ABI behind matching version numbers.
+
+The other twenty-six ports shadow nothing and are reached only by name. They
+are masked, along with xlibre-server itself, because every port depends on
+xlibre-server through exlibs/xlibre-driver.exlib, and xlibre-server uninstalls
+the real X server before building. So installing any port at all removes a
+working server, and a failed build leaves that machine with none.
+
+x11-drivers/nvidia-drivers is deliberately not masked. It does not depend on
+xlibre-server and is useful on its own.
+
+So the XLIBRE SET is opt-in, and this machine opts in through the unmasks
+below. Adding a driver port means adding a line to
+metadata/repository_mask.conf in the same commit; a wildcard does not work
+there, and worse, adding one makes paludis ignore the whole file silently.
+
+THAT IS NOT THE SAME AS SAYING A MACHINE THAT SYNCS THIS REPOSITORY IS
+UNTOUCHED. The point of this repository is that its packages carry the same
+names as the official ones at higher versions, so a syncing machine builds
+from here by design, and some packages here REMOVE capability rather than
+adding it. Syncing is not a no-op, and the XLibre mask is not a general
+safety net. An inventory of which packages shadow which, and which of those
+are not plain bumps, is owed and is not in this file yet.
+
+The third unmask this needs, in
+/etc/paludis/package_unmask.conf.d/xlibre-server.conf:
+
+	x11-server/xlibre-server::crippledgeek
+
+The xorg-server mask and unmask pair above carry different weight, and
+conflating them is a mistake. The
+MASK half is defence in depth for selection: the sentinel already outranks
+::x11's 26.1.0, so the mask only decides the case where ::x11 ships an scm
+xorg-server, which would outrank any numeric sentinel. The UNMASK half is not
+optional at all: the repository masks the shim, so without it nothing
+resolves.
+
+Neither helps a machine that already has a real xorg-server merged, because a
+mask never disturbs an installed package. That case is handled by the blocker
+in xlibre-server, which uninstalls it first. To do it by hand, uninstall
+x11-server/xorg-server before installing xlibre-server.
+
+The reason this matters beyond tidiness: ::x11's server is installed setuid
+root unconditionally and lands at the same path. A box built against a logind
+provider specifically to avoid a setuid-root X server would silently get one.
+
+A consumer that constrains an option rather than only a version needs that
+option enabled on the shim, and because the forwarding is one-way the option
+must then also hold on xlibre-server, so if it is currently off there the X
+server is rebuilt.
+
+For x11-wm/awesome or x11-wm/i3, NEITHER OPTION IS NEEDED FOR AN ORDINARY
+RESOLVE. Both packages name x11-server/xorg-server[xephyr] in their test:
+dependency group, not in build, build+run or run, so the constraint bites
+only when tests are enabled. Verified with xephyr off on both the shim and
+xlibre-server: a resolve of x11-wm/i3 completes with no unmet option and no
+rebuild of the server.
+
+If you DO enable tests for either package, BOTH options are needed, because
+the forwarding constrains rather than enables: the shim's option makes the
+spec require xephyr on xlibre-server, and paludis will not turn it on for
+you.
+
+ADD THESE TO YOUR EXISTING OPTION LINES. DO NOT CREATE A FILE CONTAINING ONLY
+THESE. /etc/paludis/options.conf.d is read as a set of files and each file
+stands alone, so a file holding only one of these lines sets only that option
+for that package; and if you write it over a filename you already use, you
+lose whatever that file held. On this machine xlibre-server.conf exists and
+carries 48 option tokens on one line; xorg-server.conf does not exist. Put
+each option beside the existing ones for that package, wherever your layout
+keeps them.
+
+	x11-server/xorg-server xephyr
+	x11-server/xlibre-server xephyr
+
+The xlibre-server option is what rebuilds the server and pulls in libxcb and
+the xcb-util set. With only the shim's, a test-enabled resolve fails on an
+unmet option requirement and nothing is rebuilt.
+
+::x11's DRIVERS MUST BE MASKED, and this is separate from the xorg-server pair
+above. The nine drivers ported here win against ::x11's only by version
+comparison, and the series overlap: ::x11's xf86-video-amdgpu is already
+25.0.0-r2, above a port at 25.0.0. So the day ::x11 ships a higher version of
+a ported driver, an ordinary resolve replaces it with one the server cannot
+load, and on xf86-input-libinput that means X with no keyboard and no mouse.
+In /etc/paludis/package_mask.conf.d/x11-drivers.conf:
+
+	x11-drivers/*
+
+and in /etc/paludis/package_unmask.conf.d/x11-drivers.conf:
+
+	x11-drivers/*::crippledgeek
+
+A category file rather than one per driver, because the fact is category-wide
+and because enumerating ::x11's drivers would be a deny-list that goes stale
+the day ::x11 adds one.
+
+This cannot be shipped with the repository, and the limit is specific: a
+repository mask applies only to that repository's OWN packages, so it can
+stop this repository's ports being selected on a machine that did not ask for
+them, which it does, but it cannot mask ::x11's. Repository importance is a
+tie-breaker at equal version only, and a ::repository qualifier is refused
+inside a package's DEPENDENCIES. So protecting the ported drivers against
+::x11 on this machine is a user-configuration job and nothing else.
+
+It also masks x11-drivers/nvidia-drivers from ::hardware as a side effect.
+That side effect is now redundant and must not be relied on:
+package_mask.conf.d/30-nvidia-drivers-620.conf masks
+>=x11-drivers/nvidia-drivers-600 on its own, which is the real protection
+against a bare resolve proposing 620.85.02 and dropping Pascal support. Keep
+the dedicated file; do not keep this one for a job it is not doing.
+
+Before installing xlibre-server, uninstall any real x11-server/xorg-server and
+any of the ten blocked drivers that are already merged. The xorg-server
+blocker removes the real server itself, but it does so BEFORE the replacement
+is built, so a failed build leaves the machine with no X server; recover from
+a console. The driver blockers carry NO resolution annotation, so paludis is
+never instructed to remove anything for them. What it does instead has not
+been established here: /usr/share/paludis/eapis/exheres-0.conf names the four
+permitted values, manual, uninstall-blocked-before, uninstall-blocked-after
+and upgrade-blocked-before, but not the default when the annotation is absent.
+Treat the outcome as unverified and check it on a scratch machine before
+relying on it, because the difference is between a refused resolve and ten
+silent driver removals.
+
+THE NINE PORTED NAMES NEED A SEPARATE CHECK, and nothing blocks them. For the
+nine driver names this repository also ships, an ::x11 copy that is ALREADY
+INSTALLED at a version above the port survives everything here: there is no
+blocker by design, since this repository ships the same name, and a mask never
+disturbs an installed package. It is then loaded by the XLibre server with no
+warning anywhere. Before migrating, list the installed drivers and check which
+repository each came from:
+
+	cave print-ids -m 'x11-drivers/*::installed'
+
+then for any of the nine, run cave show on it and read the From repositories
+line. Anything showing x11 must be reinstalled from here explicitly before the
+server is switched.
+
+THE REAL FIX IS NOT IN THIS REPOSITORY. Exherbo's documented mechanism for
+one feature with several providers is a virtual, a contentless package with a
+providers suboption group, and exheres-0 has no PROVIDE and no old-style
+virtuals. A virtual would have to live at a new name and ::x11's xorg-server
+would have to become a provider of it. Alternatives, the documented answer to
+two packages installing the same paths, needs every provider to register and
+::x11's does not. Virtuals require an announcement on the development mailing
+list 48 hours before pushing, with no approval, so that route is open to
+anybody who wants to take it. The shim, the blocker and the mask pair all
+retire the day it lands.
+
+THE ALTERNATIVES ROUTE HAS A WORKING MODEL IN THE TREE, which is worth naming
+because it makes the work concrete rather than hypothetical.
+sys-apps/sydbox and sys-apps/sydbox-bin are two implementations of one tool.
+Each installs its binary under its own name, syd-3 and syd-3.bin, each calls
+alternatives_for on the same group with an importance, 100 and 75, and
+eclectic decides which one owns the canonical path. THEY DO NOT BLOCK EACH
+OTHER AT ALL; that is the point of the arrangement. What they both block is
+the LEGACY SLOT 0 of sydbox, across the range in which slot 0 did not
+register an alternative, and that spec is the one precedent in the whole tree
+for the ranged form this repository uses:
+
+	!sys-apps/sydbox:0[<1.2.1-r2|>=3] [[
+	    description = [ Alternatives conflict ]
+	    resolution = upgrade-blocked-before
+	]]
+
+Read the shape carefully before copying it, because it is not the shape this
+repository has today. sydbox's is a SLOT BOUNDARY WITHIN ONE NAME: a new slot
+fencing off the old slot it replaced. This repository's is two DIFFERENT
+NAMES fenced by a sentinel window. The ranged syntax is shared; the situation
+is not.
+
+Applied here the target state is that ::x11's xorg-server installs its server
+under a distinct name and registers it as a provider, this repository does
+the same, and the two coexist through eclectic with no blocker between them
+at all, the way sydbox and sydbox-bin do. The registering half on this side is
+one patch here. The renaming half is a patch to ::x11, and it is the reason
+this is not ours to do alone. Neither server registers an alternative for the
+binary today; both register only alternatives_for opengl glvnd.
 
 claude-desktop's options pull packages from repositories this one does not
 master, so each option needs its provider added. cowork needs

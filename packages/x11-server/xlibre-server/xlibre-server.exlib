@@ -99,6 +99,113 @@ RESTRICT="test"
 # module directory has to carry the tag, or it names a file that is not there.
 XLIBRE_MODULE_ABI_TAG="xlibre-25"
 
+# THE SHIM AND THE BLOCKER BELOW ARE A LOCAL WORKAROUND. The right fix is a
+# virtual that both this package and ::x11's xorg-server provide, which needs
+# ::x11 to take part; see the README. Exherbo's documented answer to two
+# packages installing the same paths is alternatives, which does not help
+# unilaterally because every provider has to register and ::x11's does not.
+#
+# The blocker excludes every VERSION of x11-server/xorg-server except 9999,
+# from any repository. A ::repository qualifier is refused inside
+# DEPENDENCIES, so only the mask and unmask pair distinguishes providers; the
+# version is all this blocker can see.
+#
+# 9999 is the sentinel version of the shim this repository carries, chosen so
+# that no real release can ever equal it. That shim installs nothing and
+# depends on this package, so the consumers of x11-server/xorg-server still
+# resolve, apart from the drivers this exlib blocks by name below. A bare
+# blocker would catch the shim too and leave gdm, sddm, awesome, i3,
+# light-locker and the drivers uninstallable.
+#
+# The bounds are necessary. A real xorg-server and this package carry
+# DIFFERENT names, so paludis will plan both, and they then collide over the
+# X server binary, its modules and xorg-server.pc. resolution =
+# uninstall-blocked-before is the part a user mask cannot do: a mask never
+# disturbs an already installed package.
+#
+# Without it the conditional setuid handling below is unenforceable, because
+# ::x11's server is setuid root unconditionally and lands at the same path.
+#
+# The driver blockers that follow rest on a DIFFERENT reason from glamor and
+# xf86-video-modesetting. Those two are compiled into this server and would be
+# a straight file collision. These are about the loader.
+#
+# THE MECHANISM, measured on 1 Jan 2027 rather than inferred. The hazard is
+# NOT refusal. It is silent acceptance.
+#
+# XLibre 25.1.12, from hw/xfree86/common/xf86Module.h, with
+# legacy-nvidia-padding disabled as it is by default here:
+#     ABI_VIDEODRV_VERSION   28.0   (28.1 only under CONFIG_LEGACY_NVIDIA_PADDING)
+#     ABI_XINPUT_VERSION     26.0
+#     ABI_EXTENSION_VERSION  11.0
+# X.Org xorg-server 26.1.0, which is what ::x11 ships, from the same header at
+# its release tag:
+#     ABI_VIDEODRV_VERSION   28.0
+#     ABI_XINPUT_VERSION     26.0
+#     ABI_EXTENSION_VERSION  11.0
+#
+# Identical in every driver-facing class. CheckVersion refuses a module whose
+# ABI major differs, or whose minor is NEWER than the server's. An ::x11
+# driver built against 26.1.0 is neither, so it is found, accepted and loaded.
+#
+# Upstream nonetheless states that the XLibre DDX drivers were forked from
+# X.Org's and adapted to the changes in the XLibre ABI, and that the XLibre
+# drivers must be used to ensure compatibility with the XLibre Xserver. The
+# version numbers collide while the ABI behind them has diverged, so the
+# loader's check gives no protection here and these blockers are the only
+# thing that does.
+#   https://github.com/X11Libre/xserver/wiki/Compatibility-of-XLibre
+#
+# Upstream also states the number is increased at every major release, so the
+# numbers separate at XLibre 26 and the loader starts refusing these itself.
+# Re-measure both headers then. This list covers the window until it does.
+#
+# Earlier versions of this paragraph were wrong in both directions; the record
+# of what was claimed and retracted is in the README, in the Contents entry
+# for x11-server/xlibre-server.
+#
+# THE NVIDIA PATH, measured rather than inferred. is_nvidia_proprietary is set
+# by name at loadmod.c:815 and has exactly three readers: the warning block at
+# loadmod.c:832; LoaderShouldIgnoreABI at loader.c:172, exported _X_DEPRECATED
+# for the driver itself to call, with NO in-tree caller; and one inside
+# CONFIG_LEGACY_NVIDIA_PADDING, dead here because this package disables that
+# option by default. CheckVersion gates on LoaderIgnoreAbi ALONE, and that is
+# set only by LoaderSetIgnoreAbi, whose callers are the IgnoreABI server flag
+# and -ignoreABI. So the name detection never reaches the load decision, while
+# the server still logs that it is implicitly ignoring the ABI mismatch for the
+# NVIDIA driver: the log overstates the code. ABI_NVIDIA_VERSION is a fixed
+# constant, not a padding; the padding is videodrv moving 28.0 to 28.1 under
+# that same disabled option. x11-drivers/nvidia-drivers is deliberately not
+# blocked, and its loading here is most likely the ordinary case, a module
+# declaring videodrv 28.0 against a server advertising 28.0.
+#
+# Listed are the drivers with no XLibre port in this repository, plus
+# virtualization-guest/xf86-video-qxl, which is the same kind of loadable
+# xfree86 driver and is only outside x11-drivers by category. The ported
+# drivers are not listed: they are shipped here at XLibre versions. On this
+# repository alone they win by version comparison only, which the series
+# overlap defeats, so the machine also masks the whole x11-drivers category
+# and unmasks ::crippledgeek; see the README.
+#
+# They are named rather than version-bounded because the series overlap,
+# ::x11's xf86-video-amdgpu is already 25.0.0-r2, and scm sorts above every
+# numeric version, so no numeric bound catches either case.
+#
+# Porting one means deleting its line here in the same commit. For amdgpu the
+# port must also exceed 25.0.0-r2, or deleting the blocker hands selection
+# straight back to ::x11.
+#
+# Re-check the list against the tree after a sync. BOTH SIDES NEED A FILTER or
+# the counts do not mean what they say: ::x11 also carries intel-driver,
+# intel-hybrid-driver and intel-media-driver, which are VAAPI packages and not
+# loadable DDX drivers, and this side carries nvidia-drivers, which is not
+# blocked and not masked.
+#   LC_ALL=C ls /var/db/paludis/repositories/x11/packages/x11-drivers | grep '^xf86-'
+# against
+#   LC_ALL=C ls packages/x11-drivers | grep -v '^nvidia-drivers$'
+# Unfiltered those return 21 and 36; filtered they return 18 and 35.
+# Last checked 1 Jan 2027: eighteen DDX drivers in ::x11, nine of them ported
+# here, the other nine blocked by name below.
 DEPENDENCIES="
     build:
         x11-proto/xorgproto[>=2026.1]
@@ -111,12 +218,22 @@ DEPENDENCIES="
         xephyr? ( x11-libs/libXv[>=1.0.5] )
         xfbdev? ( x11-libs/libXv[>=1.0.5] [[ note = [ kdrive servers share the Xv path ] ]] )
     build+run:
-        !x11-server/xorg-server [[
+        !x11-server/xorg-server[<9999|>=9999.0] [[
             description = [ Both install the X server binary, its modules and xorg-server.pc ]
             resolution = uninstall-blocked-before
         ]]
-        !x11-drivers/glamor [[ note = [ Glamor is part of the server ] ]]
-        !x11-drivers/xf86-video-modesetting [[ note = [ modesetting is part of the server ] ]]
+        !x11-drivers/xf86-input-evdev [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/xf86-input-synaptics [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/xf86-input-wacom [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/xf86-video-amdgpu [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/xf86-video-ati [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/xf86-video-fbturbo [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/xf86-video-intel [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/xf86-video-nouveau [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/xf86-video-virgl [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !virtualization-guest/xf86-video-qxl [[ description = [ Built for X.Org ABI 28.0/26.0, which XLibre advertises too, so the loader accepts it silently ] ]]
+        !x11-drivers/glamor [[ description = [ This server installs libglamoregl.so and glamor.h itself ] ]]
+        !x11-drivers/xf86-video-modesetting [[ description = [ This server installs modesetting_drv.so itself ] ]]
         dev-libs/libbsd [[ note = [ libbsd-overlay automagic ] ]]
         dev-libs/libepoxy[>=1.5.4]
         dev-libs/libglvnd [[ note = [ provides libGL ] ]]
@@ -171,10 +288,14 @@ DEPENDENCIES="
 "
 
 # NOTE: xorg-server.exlib suggests the xf86-input-* and xf86-video-* driver sets.
-# They are deliberately NOT suggested here: XLibre renames the driver ABI to
-# xlibre-input-* / xlibre-video-*, so Exherbo's xf86-* packages are built against
-# the wrong server ABI and will not load. Nothing is lost on a machine driven by
-# x11-drivers/nvidia-drivers, since modesetting and glamor are part of the server.
+# They are deliberately NOT suggested here. ::x11's drivers build correctly,
+# are found because the loader falls back to the unversioned module
+# directory, and are then ACCEPTED, because the ABI numbers match X.Org's
+# exactly; see the measured pairs in the blocker comment above. The nine
+# ::x11 names with no XLibre port here are blocked there for that reason, as
+# is virtualization-guest/xf86-video-qxl. Nothing is lost on a machine driven
+# by x11-drivers/nvidia-drivers, which upstream handles internally, and
+# modesetting and glamor are part of the server.
 
 xlibre-server_pkg_setup() {
     # Some bundled modules use xf86LoadSubModule to load another module at runtime,
@@ -312,6 +433,11 @@ xlibre-server_src_install() {
     # So the bit is set only for a server with neither: no logind to ask and
     # no wrapper to escalate through, which cannot start without it.
     if ! option suid-wrapper && ! option providers:elogind && ! option providers:systemd-logind ; then
+        # u+s only, and g-s is deliberately NOT cleared, because the sweep
+        # below compares MODES and so catches an upstream setgid bit rather
+        # than repairing it silently. That only holds while the sweep is
+        # mode-aware: an earlier path-set-only version of it was blind to
+        # exactly this case.
         edo chmod u+s "${IMAGE}"/usr/$(exhost --target)/bin/Xorg
     fi
 
@@ -329,4 +455,86 @@ xlibre-server_src_install() {
     alternatives_for opengl glvnd '' \
         /usr/$(exhost --target)/lib/xorg/modules/"${XLIBRE_MODULE_ABI_TAG}"/extensions/libglx.so \
         /usr/$(exhost --target)/lib/xorg/modules/"${XLIBRE_MODULE_ABI_TAG}"/extensions/libglx.so.xorg
+
+    # THE SWEEP RUNS LAST, deliberately. Everything above can still add a
+    # path to the image, and keepdir creates a directory, so a sweep placed
+    # mid-phase would not cover the whole image the way this one is
+    # documented to.
+    # ONE SWEEP RATHER THAN A TEST ON ONE PATH, because this package installs
+    # Xephyr, Xnest, Xvfb and Xfbdev beside Xorg, and a path-specific check
+    # says nothing about any of them and nothing about a file upstream moves.
+    #
+    # Expected set-id and world-writable paths, by configuration, with the
+    # MODE asserted rather than the presence of a bit. Four cases, not three:
+    # the wrapper wins whether or not a logind provider is also selected.
+    #
+    # THE SWEEP IS SCOPED TO THIS PACKAGE, not a general rule. A setgid
+    # directory is a deliberate idiom elsewhere in the tree: arbor's
+    # game.exlib sets g+s on game score directories, and recurses under -R.
+    # It sets g+w there rather than o+w, so it is no counter-example to the
+    # world-writable half of this sweep. Both are regressions HERE, because
+    # nothing this package installs has any reason to carry either.
+    #   suid-wrapper                  upstream's own libexec Xorg.wrap,
+    #                                 set-user-id on purpose; bindir/Xorg is
+    #                                 a plain script. From hw/xfree86/meson.build
+    #                                 in 25.1.12: under suid_wrapper the Xorg
+    #                                 binary installs to libexecdir, Xorg.wrap
+    #                                 installs to libexecdir with
+    #                                 install_mode ['r-sr-xr-x', 0, 0], and
+    #                                 Xorg.sh installs to bindir renamed to
+    #                                 Xorg with mode rwxr-xr-x. So bindir/Xorg
+    #                                 exists in every arm and the guard below
+    #                                 is valid in all of them.
+    #   suid-wrapper + logind         the same; the wrapper takes precedence
+    #   no wrapper, no logind         bindir/Xorg, set by the chmod above
+    #   no wrapper, logind            nothing at all, which is the deliberate
+    #                                 difference from ::x11 and the case with
+    #                                 no enforcement before this
+    #
+    # An EXTRA or MOVED path, a CHANGED MODE on an expected one, or any
+    # world-writable file or directory is a privilege regression and dies. A
+    # MISSING set-id bit is not, and must not die: it only means Xorg will not start
+    # for an unprivileged user, and dying at this point would leave the machine
+    # with no X server at all, because the blocker has already uninstalled the
+    # previous one. That case warns and the merge proceeds.
+    local setid expected findout
+
+    # find's own status, not sort's. Piping straight into sort took the exit
+    # status from sort, so a find that failed produced an empty result with
+    # status 0, which then matched the empty expectation on a logind build and
+    # passed without the sweep having looked at anything.
+    [[ -e ${IMAGE}/usr/$(exhost --target)/bin/Xorg ]] \
+        || die "no Xorg in the image; the set-id sweep would be vacuous"
+    # THE EXACT MODE IS ASSERTED, NOT THE PRESENCE OF A BIT, and directories
+    # and world-writable paths are swept too. Both widenings come from this
+    # repository's own precedent in dev-util/claude-desktop, where the reason
+    # is written out: a test for one bit passes a setgid or world-writable
+    # file, and a -type f find cannot see a world-writable directory at all.
+    # That matters more here than there, because in the no-wrapper no-logind
+    # arm the process that dlopen's the module tree under
+    # lib/xorg/modules/${XLIBRE_MODULE_ABI_TAG}/ is setuid root, so a
+    # world-writable or setgid directory anywhere in that tree is local root.
+    findout=$(find "${IMAGE}" \( -type f -o -type d \) \
+        \( -perm /6000 -o -perm -2 \) -printf '%m %y %P\n') \
+        || die "find failed while sweeping the image for set-id and world-writable paths"
+    setid=$(LC_ALL=C sort <<< "${findout}")
+
+    # Modes: upstream installs Xorg.wrap r-sr-xr-x, which is 4555, and bindir
+    # Xorg rwxr-xr-x, which the chmod above turns into 4755.
+    if option suid-wrapper ; then
+        expected="4555 f usr/$(exhost --target)/libexec/Xorg.wrap"
+    elif option providers:elogind || option providers:systemd-logind ; then
+        expected=""
+    else
+        expected="4755 f usr/$(exhost --target)/bin/Xorg"
+    fi
+
+    if [[ ${setid} != "${expected}" ]] ; then
+        eerror "set-id or world-writable paths in the image: ${setid:-none}"
+        eerror "expected for this option set: ${expected:-none}"
+        if [[ -n ${setid} ]] ; then
+            die "unexpected mode, path or world-writable bit; upstream has moved, added or re-permissioned a privileged path"
+        fi
+        ewarn "the expected set-id bit is missing; Xorg will not start unprivileged"
+    fi
 }
